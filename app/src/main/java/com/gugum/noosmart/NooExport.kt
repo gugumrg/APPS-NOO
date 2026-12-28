@@ -15,9 +15,10 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
     val widths = listOf(9,8,2,15,15,15,8,8,8,9,10,10)
     val html = buildString {
         append("<html><head><meta charset='UTF-8'><style>")
-        append("@page{size:A4 portrait;margin:5mm}body{font-family:Arial,sans-serif;margin:0}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0 0 5mm 0;page-break-inside:avoid}td{border:1px solid #777;padding:1px 2px;font-size:8pt;vertical-align:middle;overflow:hidden} .title{font-size:14pt;font-weight:bold;text-align:center;height:24px;border-top:1px solid #777}.blank{height:17px}.field{height:22px}.label{white-space:nowrap}.colon{text-align:center}.sighead{height:18px;text-align:center;font-size:7pt}.sigbox{height:62px;text-align:center;vertical-align:bottom}.siglabel{height:16px;text-align:center;font-size:7pt}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}</style></head><body>")
-        records.forEach { n ->
-            run {
+        append("@page{size:A4 portrait;margin:5mm}body{font-family:Arial,sans-serif;margin:0}.sheet{page-break-after:always;display:flex;flex-direction:column;gap:5mm}.sheet:last-child{page-break-after:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0;page-break-inside:avoid}td{border:1px solid #777;padding:1px 2px;font-size:10pt;vertical-align:middle;overflow:hidden} .title{font-size:16pt;font-weight:bold;text-align:center;height:24px;border-top:1px solid #777}.blank{height:17px}.field{height:22px}.label{white-space:nowrap}.colon{text-align:center}.sighead{height:18px;text-align:center;font-size:9pt}.sigbox{height:62px;text-align:center;vertical-align:bottom}.siglabel{height:16px;text-align:center;font-size:7pt}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}</style></head><body>")
+        records.chunked(2).forEach { group ->
+            append("<div class='sheet'>")
+            group.forEach { n ->
                 append("<table><colgroup>")
                 widths.forEach { append("<col style='width:$it%'>") }
                 append("</colgroup>")
@@ -43,6 +44,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 append("<tr><td class='siglabel' colspan='2'>PEMILIK TOKO</td><td class='siglabel' colspan='3'>SALESMAN</td><td class='siglabel' colspan='2'>SESKO</td><td class='siglabel' colspan='2'>OM</td><td colspan='3'></td></tr>")
                 append("</table>")
             }
+            append("</div>")
         }
         append("</body></html>")
     }
@@ -61,15 +63,15 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
     val col = floatArrayOf(0f,54f,108f,126f,201f,276f,351f,391f,431f,471f,511f,547f,571f)
     val scale = formW / 571f
     val heights = floatArrayOf(20f,14f,14f,18f,18f,24f,14f,18f,18f,18f,18f,18f,18f,18f,16f,48f,16f)
-    records.forEachIndexed { index, n ->
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(595,842,index+1).create())
+    records.chunked(2).forEachIndexed { pageIndex, group ->
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(595,842,pageIndex+1).create())
         val c = page.canvas
-        run {
-            val top = 8f
+        group.forEachIndexed { formIndex, n ->
+            val top = if (formIndex == 0) 8f else 425f
             val x = FloatArray(col.size) { left + col[it]*scale }
             var y = top
             val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; style=Paint.Style.STROKE; strokeWidth=0.55f }
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; textSize=7.2f; typeface=Typeface.DEFAULT }
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; textSize=9f; typeface=Typeface.DEFAULT }
             val bold = Paint(text).apply { typeface=Typeface.DEFAULT_BOLD }
             fun cell(c1:Int,c2:Int,yy:Float,hh:Float,value:String="",p:Paint=text,center:Boolean=false) {
                 c.drawRect(x[c1],yy,x[c2],yy+hh,line)
@@ -83,9 +85,9 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             }
             val titleH=heights[0]
             cell(0,12,y,titleH,"FORM PENGAJUAN CUSTOMER BARU (NOO)",bold,true)
-            bold.textSize=12f
+            bold.textSize=14f
             c.drawText("FORM PENGAJUAN CUSTOMER BARU (NOO)",(pageW-bold.measureText("FORM PENGAJUAN CUSTOMER BARU (NOO)"))/2,y+16f,bold)
-            bold.textSize=7.2f
+            bold.textSize=9f
             y+=titleH
             cell(0,10,y,heights[1]); cell(10,12,y,heights[1]+heights[2])
             y+=heights[1]
@@ -101,7 +103,7 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             row("KECAMATAN",n.district)
             cell(0,2,y,18f,"TUNAI / KREDIT",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,n.payment)
             cell(6,8,y,36f,"LIMIT INVOICE",text,true); cell(8,12,y,36f,n.invoiceLimit); y+=18f
-            cell(0,2,y,18f,"LIMIT RUPIAH",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,"Rp. ${n.rupiahLimit}"); y+=22f
+            cell(0,2,y,18f,"LIMIT RUPIAH",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,"Rp. ${n.rupiahLimit}"); y+=18f
             row("PEMILIK TOKO",n.owner)
             row("NO. KTP/NPWP",n.ktp)
             row("NO. TELP / HP",n.phone)
