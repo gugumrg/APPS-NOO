@@ -17,7 +17,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
         append("<html><head><meta charset='UTF-8'><style>")
         append("@page{size:A4 portrait;margin:5mm}body{font-family:Arial,sans-serif;margin:0}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0 0 5mm 0;page-break-inside:avoid}td{border:1px solid #777;padding:1px 2px;font-size:8pt;vertical-align:middle;overflow:hidden} .title{font-size:14pt;font-weight:bold;text-align:center;height:24px;border-top:1px solid #777}.blank{height:17px}.field{height:22px}.label{white-space:nowrap}.colon{text-align:center}.sighead{height:18px;text-align:center;font-size:7pt}.sigbox{height:62px;text-align:center;vertical-align:bottom}.siglabel{height:16px;text-align:center;font-size:7pt}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}</style></head><body>")
         records.forEach { n ->
-            repeat(2) { copy ->
+            run {
                 append("<table><colgroup>")
                 widths.forEach { append("<col style='width:$it%'>") }
                 append("</colgroup>")
@@ -55,8 +55,7 @@ private fun signatureText(data: String): String =
 fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
     val doc = PdfDocument()
     val pageW = 595f
-    val pageH = 842f
-    val left = 12f
+        val left = 12f
     val right = 583f
     val formW = right-left
     val col = floatArrayOf(0f,54f,108f,126f,201f,276f,351f,391f,431f,471f,511f,547f,571f)
@@ -65,8 +64,8 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
     records.forEachIndexed { index, n ->
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595,842,index+1).create())
         val c = page.canvas
-        repeat(2) { copy ->
-            val top = if (copy == 0) 8f else 421f
+        run {
+            val top = 8f
             val x = FloatArray(col.size) { left + col[it]*scale }
             var y = top
             val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; style=Paint.Style.STROKE; strokeWidth=0.55f }
