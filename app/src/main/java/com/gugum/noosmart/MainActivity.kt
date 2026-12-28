@@ -53,7 +53,7 @@ data class Noo(
 )
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 3) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
@@ -61,6 +61,7 @@ private class NooDb(context: android.content.Context) :
             rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, ownerSign TEXT NOT NULL DEFAULT '',
             salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft')""")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
+        db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT, nooId INTEGER NOT NULL, action TEXT NOT NULL,
             detail TEXT NOT NULL, created INTEGER NOT NULL)""")
@@ -77,6 +78,10 @@ private class NooDb(context: android.content.Context) :
             db.execSQL("""CREATE TABLE audit_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, nooId INTEGER NOT NULL, action TEXT NOT NULL,
                 detail TEXT NOT NULL, created INTEGER NOT NULL)""")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execSQL("UPDATE nik_blacklist SET hash=SUBSTR(hash,1,8) WHERE LENGTH(hash)>8")
         }
     }
 
@@ -177,6 +182,32 @@ private class NooDb(context: android.content.Context) :
         if (it.moveToFirst()) it.getInt(0) else 0
     }
 
+    fun ensureBundledNikMaster(context: android.content.Context): Int {
+        val installed = readableDatabase.rawQuery(
+            "SELECT value FROM app_meta WHERE key='bundled_nik_master_v1'", null
+        ).use { it.moveToFirst() }
+        if (!installed) {
+            val fingerprints = loadBundledNikFingerprints(context)
+            val database = writableDatabase
+            database.beginTransaction()
+            try {
+                fingerprints.forEach { fingerprint ->
+                    database.insertWithOnConflict("nik_blacklist", null,
+                        ContentValues().apply { put("hash", fingerprint.toString(16).padStart(8, '0')) },
+                        SQLiteDatabase.CONFLICT_IGNORE)
+                }
+                database.insertWithOnConflict("app_meta", null, ContentValues().apply {
+                    put("key", "bundled_nik_master_v1")
+                    put("value", fingerprints.size.toString())
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+        }
+        return blacklistCount()
+    }
+
     private fun addAudit(nooId: Long, action: String, detail: String) {
         writableDatabase.insert("audit_log", null, ContentValues().apply {
             put("nooId", nooId); put("action", action); put("detail", detail)
@@ -230,6 +261,7 @@ private class NooDb(context: android.content.Context) :
             database.delete("noo", null, null)
             database.delete("nik_blacklist", null, null)
             database.delete("audit_log", null, null)
+            database.delete("app_meta", null, null)
             for (i in 0 until records.length()) {
                 val r = records.getJSONObject(i)
                 database.insertOrThrow("noo", null, ContentValues().apply {
@@ -246,7 +278,7 @@ private class NooDb(context: android.content.Context) :
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
             for (i in 0 until hashes.length()) {
                 database.insertWithOnConflict("nik_blacklist", null,
-                    ContentValues().apply { put("hash", hashes.getString(i)) }, SQLiteDatabase.CONFLICT_IGNORE)
+                    ContentValues().apply { put("hash", hashes.getString(i).take(8)) }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             val logs = data.optJSONArray("history") ?: JSONArray()
             for (i in 0 until logs.length()) {
@@ -287,6 +319,7 @@ private fun importNooBackup(context: android.content.Context, uri: android.net.U
     }
     val payload = jsonText ?: throw IllegalArgumentException("Isi backup.json tidak ditemukan.")
     db.restoreBackup(JSONObject(payload))
+    db.ensureBundledNikMaster(context)
 }
 
 class MainActivity : ComponentActivity() {
@@ -294,6 +327,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = NooDb(this)
+        runCatching { db.ensureBundledNikMaster(this) }
+            .onFailure { android.widget.Toast.makeText(this, "Master NIK bawaan gagal dimuat: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
         setContent { NooApp(db) }
     }
 }
@@ -736,11 +771,11 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
-                Text("$masterCount NIK unik tersimpan secara lokal.")
-                Text("Impor ALL CUST.xlsx dari kolom U (NIK). Data master digabung, tidak menghapus blacklist sebelumnya.",
+                Text("$masterCount fingerprint NIK unik aktif di perangkat ini.")
+                Text("Master ALL CUST sudah tertanam dan dimuat otomatis di HP ini. Impor manual hanya diperlukan bila ada file pembaruan; data baru akan digabung tanpa menghapus blacklist lama.",
                     color = Color.Gray, fontSize = 12.sp)
                 Button(onClick = importMaster, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(6.dp)); Text("Impor ALL CUST.xlsx")
+                    Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(6.dp)); Text("Impor pembaruan master (opsional)")
                 }
             }
         }
