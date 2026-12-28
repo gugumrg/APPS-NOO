@@ -9,6 +9,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 
+private fun formatNooDate(created: Long): String =
+    java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale("id"))
+        .format(java.util.Date(created))
+
 private fun htmlEscape(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")
 
 private fun groupNooForPages(records: List<Noo>): List<List<Noo>> {
