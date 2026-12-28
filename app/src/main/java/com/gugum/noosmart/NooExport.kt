@@ -50,30 +50,32 @@ private fun addZipText(zip: java.util.zip.ZipOutputStream, path: String, content
 }
 
 fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
-    val headers = listOf("Tanggal", "Status", "Divisi", "Nama Toko", "Alamat", "Desa/Kelurahan",
-        "Kecamatan", "Pembayaran", "Limit Invoice", "Limit Rupiah", "Nama Pemilik", "NIK / No. KTP", "No. HP")
+    val headers = listOf("Tanggal", "Status", "Divisi", "Nama Toko", "Alamat", "Provinsi",
+        "Kabupaten/Kota", "Kecamatan", "Desa/Kelurahan", "Pembayaran", "Limit Invoice",
+        "Limit Rupiah", "Nama Pemilik", "NIK / No. KTP", "No. HP")
     val rows = buildList {
         add(headers)
         records.forEach { n ->
-            add(listOf(formatNooDate(n.created), n.status, n.division, n.store, n.address, n.village,
-                n.district, n.payment, n.invoiceLimit, "Rp. ${n.rupiahLimit}", n.owner, n.ktp, n.phone))
+            add(listOf(formatNooDate(n.created), n.status, n.division, n.store, n.address, n.province,
+                n.regency, n.district, n.village, n.payment, n.invoiceLimit, "Rp. ${n.rupiahLimit}",
+                n.owner, n.ktp, n.phone))
         }
     }
     val sheet = buildString {
         append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<dimension ref="A1:M${rows.size}"/>
+<dimension ref="A1:O${rows.size}"/>
 <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="22"/>
 <cols>
 <col min="1" max="1" width="17" customWidth="1"/>
 <col min="2" max="3" width="15" customWidth="1"/>
 <col min="4" max="4" width="24" customWidth="1"/>
-<col min="5" max="7" width="30" customWidth="1"/>
-<col min="8" max="8" width="14" customWidth="1"/>
-<col min="9" max="10" width="18" customWidth="1"/>
-<col min="11" max="11" width="24" customWidth="1"/>
-<col min="12" max="13" width="19" customWidth="1"/>
+<col min="5" max="9" width="27" customWidth="1"/>
+<col min="10" max="10" width="14" customWidth="1"/>
+<col min="11" max="12" width="18" customWidth="1"/>
+<col min="13" max="13" width="24" customWidth="1"/>
+<col min="14" max="15" width="19" customWidth="1"/>
 </cols>
 <sheetData>""")
         rows.forEachIndexed { rowIndex, values ->
@@ -181,10 +183,12 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             }
             row("DIVISI",n.division)
             row("NAMA TOKO",n.store)
+            row("PROVINSI",n.province)
+            row("KABUPATEN / KOTA",n.regency)
             row("ALAMAT",n.address,24f)
             cell(0,12,y,14f); y+=14f
-            row("DESA",n.village)
             row("KECAMATAN",n.district)
+            row("DESA / KELURAHAN",n.village)
             row("STATUS PENGAJUAN",n.status,18f)
             cell(0,2,y,18f,"TUNAI / KREDIT",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,n.payment)
             cell(6,8,y,36f,"LIMIT INVOICE",text,true); cell(8,12,y,36f,n.invoiceLimit); y+=18f
