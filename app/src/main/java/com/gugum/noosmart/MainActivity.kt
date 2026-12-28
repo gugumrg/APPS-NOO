@@ -423,6 +423,10 @@ private fun Home(records: List<Noo>, create: () -> Unit) {
             SummaryCard("Total NOO", records.size.toString(), Modifier.weight(1f))
             SummaryCard("Bulan ini", current.toString(), Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SummaryCard("Diajukan", records.count { it.status == "Diajukan" }.toString(), Modifier.weight(1f))
+            SummaryCard("Disetujui", records.count { it.status == "Disetujui" }.toString(), Modifier.weight(1f))
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Grafik NOO 6 bulan terakhir", fontWeight = FontWeight.Bold, color = Ink)
