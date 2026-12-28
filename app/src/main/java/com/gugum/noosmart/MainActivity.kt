@@ -49,17 +49,24 @@ data class Noo(
     val store: String = "", val address: String = "", val village: String = "",
     val district: String = "", val payment: String = "Tunai", val invoiceLimit: String = "",
     val rupiahLimit: String = "", val owner: String = "", val ktp: String = "",
-    val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis(), val status: String = "Draft"
+    val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis(), val status: String = "Draft",
+    val provinceCode: String = "", val province: String = "",
+    val regencyCode: String = "", val regency: String = "",
+    val districtCode: String = "", val villageCode: String = ""
 )
+data class RegionItem(val code: String, val name: String)
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 4) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
             address TEXT, village TEXT, district TEXT, payment TEXT, invoiceLimit TEXT,
             rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, ownerSign TEXT NOT NULL DEFAULT '',
-            salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft')""")
+            salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft',
+            provinceCode TEXT NOT NULL DEFAULT '', province TEXT NOT NULL DEFAULT '',
+            regencyCode TEXT NOT NULL DEFAULT '', regency TEXT NOT NULL DEFAULT '',
+            districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '')""")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
@@ -83,6 +90,25 @@ private class NooDb(context: android.content.Context) :
             db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL("UPDATE nik_blacklist SET hash=SUBSTR(hash,1,8) WHERE LENGTH(hash)>8")
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN provinceCode TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN province TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN regencyCode TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN regency TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN districtCode TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN villageCode TEXT NOT NULL DEFAULT ''")
+            createRegionTables(db)
+        }
+    }
+
+    private fun createRegionTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS region_province (code TEXT PRIMARY KEY, name TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS region_regency (code TEXT PRIMARY KEY, parentCode TEXT NOT NULL, name TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS region_district (code TEXT PRIMARY KEY, parentCode TEXT NOT NULL, name TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS region_village (code TEXT PRIMARY KEY, parentCode TEXT NOT NULL, name TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_regency_parent ON region_regency(parentCode)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_district_parent ON region_district(parentCode)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_village_parent ON region_village(parentCode)")
     }
 
     fun all(query: String = ""): List<Noo> {
@@ -107,7 +133,13 @@ private class NooDb(context: android.content.Context) :
             ownerSign = it.getString(it.getColumnIndexOrThrow("ownerSign")) ?: "",
             salesSign = it.getString(it.getColumnIndexOrThrow("salesSign")) ?: "",
             created = it.getLong(it.getColumnIndexOrThrow("created")),
-            status = it.getString(it.getColumnIndexOrThrow("status")) ?: "Draft"
+            status = it.getString(it.getColumnIndexOrThrow("status")) ?: "Draft",
+            provinceCode = it.getString(it.getColumnIndexOrThrow("provinceCode")) ?: "",
+            province = it.getString(it.getColumnIndexOrThrow("province")) ?: "",
+            regencyCode = it.getString(it.getColumnIndexOrThrow("regencyCode")) ?: "",
+            regency = it.getString(it.getColumnIndexOrThrow("regency")) ?: "",
+            districtCode = it.getString(it.getColumnIndexOrThrow("districtCode")) ?: "",
+            villageCode = it.getString(it.getColumnIndexOrThrow("villageCode")) ?: ""
         ) }
         return result
     }
@@ -125,6 +157,9 @@ private class NooDb(context: android.content.Context) :
             put("rupiahLimit", n.rupiahLimit); put("owner", n.owner); put("ktp", n.ktp)
             put("phone", n.phone); put("ownerSign", n.ownerSign); put("salesSign", n.salesSign)
             put("created", n.created); put("status", n.status)
+            put("provinceCode", n.provinceCode); put("province", n.province)
+            put("regencyCode", n.regencyCode); put("regency", n.regency)
+            put("districtCode", n.districtCode); put("villageCode", n.villageCode)
         }
         val id = if (n.id == 0L) database.insert("noo", null, values) else {
             database.update("noo", values, "id=?", arrayOf(n.id.toString()))
@@ -182,6 +217,71 @@ private class NooDb(context: android.content.Context) :
         if (it.moveToFirst()) it.getInt(0) else 0
     }
 
+    fun ensureRegionMaster(context: android.content.Context): Int {
+        val installed = readableDatabase.rawQuery(
+            "SELECT value FROM app_meta WHERE key='region_master_2025'", null
+        ).use { it.moveToFirst() }
+        if (!installed) {
+            val database = writableDatabase
+            createRegionTables(database)
+            database.beginTransaction()
+            try {
+                fun importAsset(file: String, table: String, hasParent: Boolean) {
+                    context.assets.open("wilayah/$file").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        lines.drop(1).forEach { line ->
+                            val fields = line.split(",", limit = 3)
+                            if ((hasParent && fields.size == 3) || (!hasParent && fields.size == 2)) {
+                                val values = ContentValues().apply {
+                                    put("code", fields[0].trim())
+                                    if (hasParent) {
+                                        put("parentCode", fields[1].trim())
+                                        put("name", fields[2].trim())
+                                    } else {
+                                        put("name", fields[1].trim())
+                                    }
+                                }
+                                database.insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                            }
+                        }
+                    }
+                }
+                importAsset("provinces.csv", "region_province", false)
+                importAsset("regencies.csv", "region_regency", true)
+                importAsset("districts.csv", "region_district", true)
+                importAsset("villages.csv", "region_village", true)
+                database.insertWithOnConflict("app_meta", null, ContentValues().apply {
+                    put("key", "region_master_2025"); put("value", "91600")
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+        }
+        return regionCount()
+    }
+
+    fun regionCount(): Int = readableDatabase.rawQuery(
+        "SELECT (SELECT COUNT(*) FROM region_province)+(SELECT COUNT(*) FROM region_regency)+" +
+            "(SELECT COUNT(*) FROM region_district)+(SELECT COUNT(*) FROM region_village)", null
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    private fun regionQuery(table: String, parent: String? = null): List<RegionItem> {
+        val result = mutableListOf<RegionItem>()
+        val cursor = if (parent == null) readableDatabase.query(table, arrayOf("code","name"),
+            null, null, null, null, "name COLLATE NOCASE") else
+            readableDatabase.query(table, arrayOf("code","name"), "parentCode=?",
+                arrayOf(parent), null, null, "name COLLATE NOCASE")
+        cursor.use { while (it.moveToNext()) result += RegionItem(it.getString(0), it.getString(1)) }
+        return result
+    }
+
+    fun provinces() = regionQuery("region_province")
+    fun regencies(province: String) = if (province.isBlank()) emptyList() else regionQuery("region_regency", province)
+    fun districts(regency: String) = if (regency.isBlank()) emptyList() else regionQuery("region_district", regency)
+    fun villages(district: String) = if (district.isBlank()) emptyList() else regionQuery("region_village", district)
+
+
+
     fun ensureBundledNikMaster(context: android.content.Context): Int {
         val installed = readableDatabase.rawQuery(
             "SELECT value FROM app_meta WHERE key='bundled_nik_master_v1'", null
@@ -237,6 +337,9 @@ private class NooDb(context: android.content.Context) :
                 put("owner", n.owner); put("ktp", n.ktp); put("phone", n.phone)
                 put("ownerSign", n.ownerSign); put("salesSign", n.salesSign)
                 put("created", n.created); put("status", n.status)
+                put("provinceCode", n.provinceCode); put("province", n.province)
+                put("regencyCode", n.regencyCode); put("regency", n.regency)
+                put("districtCode", n.districtCode); put("villageCode", n.villageCode)
             })
         }
         val hashes = JSONArray()
@@ -273,6 +376,9 @@ private class NooDb(context: android.content.Context) :
                     put("ktp", r.optString("ktp")); put("phone", r.optString("phone"))
                     put("ownerSign", r.optString("ownerSign")); put("salesSign", r.optString("salesSign"))
                     put("created", r.optLong("created")); put("status", r.optString("status", "Draft"))
+                    put("provinceCode", r.optString("provinceCode")); put("province", r.optString("province"))
+                    put("regencyCode", r.optString("regencyCode")); put("regency", r.optString("regency"))
+                    put("districtCode", r.optString("districtCode")); put("villageCode", r.optString("villageCode"))
                 })
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
