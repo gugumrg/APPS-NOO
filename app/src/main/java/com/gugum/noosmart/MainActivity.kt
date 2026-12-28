@@ -7,6 +7,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path as ComposePath
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -230,6 +236,10 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
         item { SignaturePad(salesSign) { salesSign = it } }
+        item { Section("Tanda tangan pemilik toko") }
+        item { SignaturePad(ownerSign) { ownerSign = it } }
+        item { Section("Tanda tangan Sales") }
+        item { SignaturePad(salesSign) { salesSign = it } }
         if (error) item { Text("Nama toko dan nama pemilik wajib diisi.", color = Color.Red) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,6 +257,27 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
     }
 }
 
+@Composable
+private fun SignaturePad(value: String, onChange: (String) -> Unit) {
+    val points = remember(value) { mutableStateListOf<Offset>().apply {
+        if (value.isNotBlank()) value.split(";").forEach { pair ->
+            val p = pair.split(","); if (p.size == 2) runCatching { add(Offset(p[0].toFloat(), p[1].toFloat())) }
+        }
+    } }
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(110.dp).background(Color.White, RoundedCornerShape(10.dp))
+            .pointerInput(Unit) { detectDragGestures(onDragStart = { points.clear(); points.add(it) },
+                onDrag = { change, _ -> points.add(change.position); change.consume() },
+                onDragEnd = { onChange(points.joinToString(";") { p -> p.x.toString() + "," + p.y.toString() }) }) }) {
+            drawRoundRect(Color.LightGray, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            if (points.size > 1) {
+                val path = ComposePath().apply { moveTo(points.first().x, points.first().y); points.drop(1).forEach { lineTo(it.x, it.y) } }
+                drawPath(path, Color.Black, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+        TextButton(onClick = { points.clear(); onChange("") }) { Text("Hapus tanda tangan") }
+    }
+}
 @Composable
 private fun Section(text: String) {
     Text(text, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp,
