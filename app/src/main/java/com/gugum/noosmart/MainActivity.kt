@@ -441,7 +441,7 @@ private fun SummaryCard(title: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
+private fun NooForm(initial: Noo?, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
     
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
@@ -456,7 +456,8 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
     var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
     var ownerSign by remember(initial) { mutableStateOf(initial?.ownerSign ?: "") }
     var salesSign by remember(initial) { mutableStateOf(initial?.salesSign ?: "") }
-    var error by remember { mutableStateOf(false) }
+    var status by remember(initial) { mutableStateOf(initial?.status ?: "Draft") }
+    var errorText by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -473,7 +474,7 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { Field("Kecamatan", district) { district = it } }
         item { Section("Pemilik toko") }
         item { Field("Nama pemilik *", owner) { owner = it } }
-        item { Field("Nomor KTP / NPWP *", ktp, keyboardType = KeyboardType.Number) { ktp = it.filter(Char::isDigit) } }
+        item { Field("NIK / No. KTP (16 digit) *", ktp, keyboardType = KeyboardType.Number) { ktp = normalizeNik(it).take(16) } }
         item { Field("Nomor HP *", phone, keyboardType = KeyboardType.Phone) { phone = it.filter(Char::isDigit) } }
         item { Section("Pembayaran") }
         item {
@@ -484,19 +485,38 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         }
         item { Field("Limit invoice", invoice, keyboardType = KeyboardType.Number) { invoice = it.filter(Char::isDigit) } }
         item { Field("Limit rupiah", rupiah, prefix = "Rp.", keyboardType = KeyboardType.Number) { rupiah = formatRupiah(it) } }
+        item { Section("Status pengajuan") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(status == "Draft", { status = "Draft" }, label = { Text("Draft") })
+                FilterChip(status == "Diajukan", { status = "Diajukan" }, label = { Text("Diajukan") })
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(status == "Disetujui", { status = "Disetujui" }, label = { Text("Disetujui") })
+                FilterChip(status == "Ditolak", { status = "Ditolak" }, label = { Text("Ditolak") })
+            }
+        }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
         item { SignaturePad(salesSign) { salesSign = it } }
-        if (error) item { Text("Nama toko, nama pemilik, nomor KTP/NPWP, dan nomor HP wajib diisi.", color = Color.Red) }
+        if (errorText.isNotBlank()) item { Text(errorText, color = Color.Red, fontSize = 12.sp) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Batal") }
                 Button(onClick = {
-                    if (store.isBlank() || owner.isBlank() || ktp.isBlank() || phone.isBlank()) error = true
+                    val validation = when {
+                        store.isBlank() || owner.isBlank() || phone.isBlank() || ktp.isBlank() ->
+                            "Nama toko, nama pemilik, NIK, dan nomor HP wajib diisi."
+                        normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
+                        else -> validateNik(ktp, initial?.id ?: 0L)
+                    }
+                    if (validation != null) errorText = validation
                     else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
-                        initial?.created ?: System.currentTimeMillis()))
+                        initial?.created ?: System.currentTimeMillis(), status))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
                 }
