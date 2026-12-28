@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path as ComposePath
@@ -32,6 +33,11 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Navy = Color(0xFF12345A)
 private val Blue = Color(0xFF246BCE)
@@ -43,7 +49,7 @@ data class Noo(
     val store: String = "", val address: String = "", val village: String = "",
     val district: String = "", val payment: String = "Tunai", val invoiceLimit: String = "",
     val rupiahLimit: String = "", val owner: String = "", val ktp: String = "",
-    val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis()
+    val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis(), val status: String = "Draft"
 )
 
 private class NooDb(context: android.content.Context) :
@@ -237,7 +243,7 @@ private class NooDb(context: android.content.Context) :
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
             for (i in 0 until hashes.length()) {
                 database.insertWithOnConflict("nik_blacklist", null,
-                    ContentValues().put("hash", hashes.getString(i)), SQLiteDatabase.CONFLICT_IGNORE)
+                    ContentValues().apply { put("hash", hashes.getString(i)) }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             val logs = data.optJSONArray("history") ?: JSONArray()
             for (i in 0 until logs.length()) {
@@ -252,6 +258,32 @@ private class NooDb(context: android.content.Context) :
             database.endTransaction()
         }
     }
+}
+
+private fun exportNooBackup(context: android.content.Context, uri: android.net.Uri, db: NooDb) {
+    val output = context.contentResolver.openOutputStream(uri)
+        ?: throw IllegalStateException("Lokasi file backup tidak dapat dibuka.")
+    ZipOutputStream(output).use { zip ->
+        zip.putNextEntry(ZipEntry("backup.json"))
+        zip.write(db.backupJson().toString().toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+}
+
+private fun importNooBackup(context: android.content.Context, uri: android.net.Uri, db: NooDb) {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("File backup tidak dapat dibuka.")
+    var jsonText: String? = null
+    ZipInputStream(input).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            if (entry.name == "backup.json") jsonText = zip.readBytes().toString(Charsets.UTF_8)
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+    }
+    val payload = jsonText ?: throw IllegalArgumentException("Isi backup.json tidak ditemukan.")
+    db.restoreBackup(JSONObject(payload))
 }
 
 class MainActivity : ComponentActivity() {
