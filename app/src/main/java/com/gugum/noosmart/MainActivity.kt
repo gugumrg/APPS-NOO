@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -108,6 +110,16 @@ private enum class Screen { Home, Form, Records, Settings }
 
 @Composable
 private fun NooApp(db: NooDb) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var exportRows by remember { mutableStateOf<List<Noo>>(emptyList()) }
+    val excelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ms-excel")) { uri ->
+        if (uri != null) runCatching { exportNooExcel(context, uri, exportRows) }
+            .onFailure { android.widget.Toast.makeText(context, "Ekspor Excel gagal", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) runCatching { exportNooPdf(context, uri, exportRows) }
+            .onFailure { android.widget.Toast.makeText(context, "Ekspor PDF gagal", android.widget.Toast.LENGTH_LONG).show() }
+    }
     var screen by remember { mutableStateOf(Screen.Home) }
     var records by remember { mutableStateOf(db.all()) }
     var editing by remember { mutableStateOf<Noo?>(null) }
@@ -142,7 +154,9 @@ private fun NooApp(db: NooDb) {
                         search.isBlank() || it.store.contains(search, true) ||
                             it.owner.contains(search, true)
                     }, search, { search = it }, { editing = it; screen = Screen.Form },
-                        { db.delete(it); refresh() })
+                        { db.delete(it); refresh() },
+                        { exportRows = it; excelLauncher.launch("NOO-Formulir.xls") },
+                        { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
                     Screen.Settings -> Settings()
                 }
             }
@@ -325,13 +339,18 @@ private fun Field(label: String, value: String, change: (String) -> Unit) {
 
 @Composable
 private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
-                    edit: (Noo) -> Unit, delete: (Long) -> Unit) {
+                    edit: (Noo) -> Unit, delete: (Long) -> Unit,
+                    exportExcel: (List<Noo>) -> Unit, exportPdf: (List<Noo>) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text("Data NOO", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink,
             modifier = Modifier.padding(top = 18.dp))
         OutlinedTextField(search, onSearch, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Cari toko, pemilik, kode") }, leadingIcon = { Icon(Icons.Default.Search, null) },
             shape = RoundedCornerShape(12.dp), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { exportExcel(data) }, enabled = data.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Ekspor Excel") }
+            OutlinedButton(onClick = { exportPdf(data) }, enabled = data.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Ekspor PDF") }
+        }
         if (data.isEmpty()) {
             Text("Belum ada data NOO. Tekan Buat NOO untuk mulai.", color = Color.Gray,
                 modifier = Modifier.padding(24.dp))
