@@ -800,6 +800,6 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
                 Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.", color = Color.Gray, fontSize = 12.sp)
             }
         }
-        Text("NOO SMART • Versi 0.3.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+        Text("NOO SMART • Versi 0.4.0 • Offline", color = Color.Gray, fontSize = 12.sp)
     }
 }
