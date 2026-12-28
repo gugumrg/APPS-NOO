@@ -47,19 +47,33 @@ data class Noo(
 )
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 2) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
             address TEXT, village TEXT, district TEXT, payment TEXT, invoiceLimit TEXT,
-            rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, ownerSign TEXT NOT NULL DEFAULT '', salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)""")
+            rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, ownerSign TEXT NOT NULL DEFAULT '',
+            salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft')""")
+        db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
+        db.execSQL("""CREATE TABLE audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, nooId INTEGER NOT NULL, action TEXT NOT NULL,
+            detail TEXT NOT NULL, created INTEGER NOT NULL)""")
     }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE noo ADD COLUMN ownerSign TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE noo ADD COLUMN salesSign TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN status TEXT NOT NULL DEFAULT 'Draft'")
+            db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
+            db.execSQL("""CREATE TABLE audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, nooId INTEGER NOT NULL, action TEXT NOT NULL,
+                detail TEXT NOT NULL, created INTEGER NOT NULL)""")
+        }
     }
+
     fun all(query: String = ""): List<Noo> {
         val result = mutableListOf<Noo>()
         val c = readableDatabase.query("noo", null,
@@ -67,36 +81,177 @@ private class NooDb(context: android.content.Context) :
             if (query.isBlank()) null else arrayOf("%$query%", "%$query%", "%$query%"),
             null, null, "created DESC")
         c.use { while (it.moveToNext()) result += Noo(
-            it.getLong(it.getColumnIndexOrThrow("id")),
-            it.getString(it.getColumnIndexOrThrow("division")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("store")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("address")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("village")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("district")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("payment")) ?: "Tunai",
-            it.getString(it.getColumnIndexOrThrow("invoiceLimit")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("rupiahLimit")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("owner")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("ktp")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("phone")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("ownerSign")) ?: "",
-            it.getString(it.getColumnIndexOrThrow("salesSign")) ?: "",
-            it.getLong(it.getColumnIndexOrThrow("created"))
+            id = it.getLong(it.getColumnIndexOrThrow("id")),
+            division = it.getString(it.getColumnIndexOrThrow("division")) ?: "",
+            store = it.getString(it.getColumnIndexOrThrow("store")) ?: "",
+            address = it.getString(it.getColumnIndexOrThrow("address")) ?: "",
+            village = it.getString(it.getColumnIndexOrThrow("village")) ?: "",
+            district = it.getString(it.getColumnIndexOrThrow("district")) ?: "",
+            payment = it.getString(it.getColumnIndexOrThrow("payment")) ?: "Tunai",
+            invoiceLimit = it.getString(it.getColumnIndexOrThrow("invoiceLimit")) ?: "",
+            rupiahLimit = it.getString(it.getColumnIndexOrThrow("rupiahLimit")) ?: "",
+            owner = it.getString(it.getColumnIndexOrThrow("owner")) ?: "",
+            ktp = it.getString(it.getColumnIndexOrThrow("ktp")) ?: "",
+            phone = it.getString(it.getColumnIndexOrThrow("phone")) ?: "",
+            ownerSign = it.getString(it.getColumnIndexOrThrow("ownerSign")) ?: "",
+            salesSign = it.getString(it.getColumnIndexOrThrow("salesSign")) ?: "",
+            created = it.getLong(it.getColumnIndexOrThrow("created")),
+            status = it.getString(it.getColumnIndexOrThrow("status")) ?: "Draft"
         ) }
         return result
     }
+
     fun save(n: Noo): Long {
-        val v = ContentValues().apply {
+        val database = writableDatabase
+        val previousStatus = if (n.id == 0L) null else
+            database.rawQuery("SELECT status FROM noo WHERE id=?", arrayOf(n.id.toString())).use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        val values = ContentValues().apply {
             put("division", n.division); put("store", n.store)
             put("address", n.address); put("village", n.village); put("district", n.district)
             put("payment", n.payment); put("invoiceLimit", n.invoiceLimit)
             put("rupiahLimit", n.rupiahLimit); put("owner", n.owner); put("ktp", n.ktp)
-            put("phone", n.phone); put("ownerSign", n.ownerSign); put("salesSign", n.salesSign); put("created", n.created)
+            put("phone", n.phone); put("ownerSign", n.ownerSign); put("salesSign", n.salesSign)
+            put("created", n.created); put("status", n.status)
         }
-        return if (n.id == 0L) writableDatabase.insert("noo", null, v)
-        else { writableDatabase.update("noo", v, "id=?", arrayOf(n.id.toString())); n.id }
+        val id = if (n.id == 0L) database.insert("noo", null, values) else {
+            database.update("noo", values, "id=?", arrayOf(n.id.toString()))
+            n.id
+        }
+        if (id > 0L) {
+            val action = if (n.id == 0L) "NOO dibuat" else "NOO diperbarui"
+            val detail = if (previousStatus != null && previousStatus != n.status)
+                "Status berubah: $previousStatus → ${n.status}" else "Data formulir disimpan"
+            addAudit(id, action, detail)
+        }
+        return id
     }
-    fun delete(id: Long) { writableDatabase.delete("noo", "id=?", arrayOf(id.toString())) }
+
+    fun delete(id: Long) {
+        addAudit(id, "NOO dihapus", "Data formulir dihapus dari perangkat")
+        writableDatabase.delete("noo", "id=?", arrayOf(id.toString()))
+    }
+
+    fun nikDuplicateReason(value: String, excludingId: Long): String? {
+        val normalized = normalizeNik(value)
+        if (normalized.length != 16) return "NIK harus terdiri dari 16 digit."
+        val hash = nikDigest(normalized)
+        readableDatabase.rawQuery("SELECT 1 FROM nik_blacklist WHERE hash=? LIMIT 1", arrayOf(hash)).use {
+            if (it.moveToFirst()) return "NIK sudah tercatat dalam master blacklist ALL CUST."
+        }
+        if (all().any { it.id != excludingId && normalizeNik(it.ktp) == normalized }) {
+            return "NIK sudah digunakan pada pengajuan NOO lain di perangkat ini."
+        }
+        return null
+    }
+
+    fun importNikMaster(context: android.content.Context, uri: android.net.Uri): Pair<Int, Int> {
+        val values = readNikValuesFromXlsx(context, uri)
+        val database = writableDatabase
+        var added = 0
+        database.beginTransaction()
+        try {
+            values.forEach { nik ->
+                val result = database.insertWithOnConflict("nik_blacklist", null,
+                    ContentValues().apply { put("hash", nikDigest(nik)) }, SQLiteDatabase.CONFLICT_IGNORE)
+                if (result != -1L) added++
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+        return values.size to added
+    }
+
+    fun blacklistCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM nik_blacklist", null).use {
+        if (it.moveToFirst()) it.getInt(0) else 0
+    }
+
+    private fun addAudit(nooId: Long, action: String, detail: String) {
+        writableDatabase.insert("audit_log", null, ContentValues().apply {
+            put("nooId", nooId); put("action", action); put("detail", detail)
+            put("created", System.currentTimeMillis())
+        })
+    }
+
+    fun history(nooId: Long): List<String> {
+        val rows = mutableListOf<String>()
+        readableDatabase.query("audit_log", arrayOf("action", "detail", "created"),
+            "nooId=?", arrayOf(nooId.toString()), null, null, "created DESC").use { c ->
+            while (c.moveToNext()) {
+                val date = SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id")).format(Date(c.getLong(2)))
+                rows += "$date • ${c.getString(0)} • ${c.getString(1)}"
+            }
+        }
+        return rows
+    }
+
+    fun backupJson(): JSONObject {
+        val records = JSONArray()
+        all().forEach { n ->
+            records.put(JSONObject().apply {
+                put("id", n.id); put("division", n.division); put("store", n.store)
+                put("address", n.address); put("village", n.village); put("district", n.district)
+                put("payment", n.payment); put("invoiceLimit", n.invoiceLimit); put("rupiahLimit", n.rupiahLimit)
+                put("owner", n.owner); put("ktp", n.ktp); put("phone", n.phone)
+                put("ownerSign", n.ownerSign); put("salesSign", n.salesSign)
+                put("created", n.created); put("status", n.status)
+            })
+        }
+        val hashes = JSONArray()
+        readableDatabase.rawQuery("SELECT hash FROM nik_blacklist", null).use { c ->
+            while (c.moveToNext()) hashes.put(c.getString(0))
+        }
+        val logs = JSONArray()
+        readableDatabase.rawQuery("SELECT nooId,action,detail,created FROM audit_log ORDER BY id", null).use { c ->
+            while (c.moveToNext()) logs.put(JSONObject().put("nooId", c.getLong(0))
+                .put("action", c.getString(1)).put("detail", c.getString(2)).put("created", c.getLong(3)))
+        }
+        return JSONObject().put("format", "NOO-SMART-BACKUP").put("version", 1)
+            .put("records", records).put("nikHashes", hashes).put("history", logs)
+    }
+
+    fun restoreBackup(data: JSONObject) {
+        require(data.optString("format") == "NOO-SMART-BACKUP") { "File bukan backup NOO SMART." }
+        val records = data.optJSONArray("records") ?: throw IllegalArgumentException("Data NOO tidak ditemukan.")
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            database.delete("noo", null, null)
+            database.delete("nik_blacklist", null, null)
+            database.delete("audit_log", null, null)
+            for (i in 0 until records.length()) {
+                val r = records.getJSONObject(i)
+                database.insertOrThrow("noo", null, ContentValues().apply {
+                    put("id", r.optLong("id")); put("division", r.optString("division"))
+                    put("store", r.optString("store")); put("address", r.optString("address"))
+                    put("village", r.optString("village")); put("district", r.optString("district"))
+                    put("payment", r.optString("payment", "Tunai")); put("invoiceLimit", r.optString("invoiceLimit"))
+                    put("rupiahLimit", r.optString("rupiahLimit")); put("owner", r.optString("owner"))
+                    put("ktp", r.optString("ktp")); put("phone", r.optString("phone"))
+                    put("ownerSign", r.optString("ownerSign")); put("salesSign", r.optString("salesSign"))
+                    put("created", r.optLong("created")); put("status", r.optString("status", "Draft"))
+                })
+            }
+            val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
+            for (i in 0 until hashes.length()) {
+                database.insertWithOnConflict("nik_blacklist", null,
+                    ContentValues().put("hash", hashes.getString(i)), SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            val logs = data.optJSONArray("history") ?: JSONArray()
+            for (i in 0 until logs.length()) {
+                val log = logs.getJSONObject(i)
+                database.insert("audit_log", null, ContentValues().apply {
+                    put("nooId", log.optLong("nooId")); put("action", log.optString("action"))
+                    put("detail", log.optString("detail")); put("created", log.optLong("created"))
+                })
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
