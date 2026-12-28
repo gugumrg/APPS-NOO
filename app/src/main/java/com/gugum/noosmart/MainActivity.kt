@@ -124,6 +124,8 @@ private fun NooApp(db: NooDb) {
     var records by remember { mutableStateOf(db.all()) }
     var editing by remember { mutableStateOf<Noo?>(null) }
     var search by remember { mutableStateOf("") }
+    var dateFrom by remember { mutableStateOf("") }
+    var dateTo by remember { mutableStateOf("") }
     fun refresh() { records = db.all() }
     MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Bg)) {
         Scaffold(
@@ -151,9 +153,11 @@ private fun NooApp(db: NooDb) {
                     Screen.Form -> NooForm(editing, onCancel = { screen = Screen.Records },
                         onSave = { db.save(it); refresh(); editing = null; screen = Screen.Records })
                     Screen.Records -> Records(records.filter {
-                        search.isBlank() || it.store.contains(search, true) ||
-                            it.owner.contains(search, true)
-                    }, search, { search = it }, { editing = it; screen = Screen.Form },
+                        val matchesSearch = search.isBlank() || it.store.contains(search, true) || it.owner.contains(search, true)
+                        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it.created))
+                        matchesSearch && (dateFrom.isBlank() || day >= dateFrom) && (dateTo.isBlank() || day <= dateTo)
+                    }, search, { search = it }, dateFrom, { dateFrom = it }, dateTo, { dateTo = it },
+                        { editing = it; screen = Screen.Form },
                         { db.delete(it); refresh() },
                         { exportRows = it; excelLauncher.launch("NOO-Formulir.xls") },
                         { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
@@ -335,7 +339,32 @@ private fun Field(label: String, value: String, prefix: String? = null, change: 
 }
 
 @Composable
+private fun DateFilterButton(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val calendar = remember(value) {
+        java.util.Calendar.getInstance().apply {
+            if (value.isNotBlank()) runCatching {
+                val parts = value.split("-")
+                set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
+            }
+        }
+    }
+    OutlinedButton(onClick = {
+        android.app.DatePickerDialog(context, { _, year, month, day ->
+            onChange(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day))
+        }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH),
+            calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
+    }, modifier = modifier) {
+        Column {
+            Text(label, fontSize = 10.sp)
+            Text(if (value.isBlank()) "Semua tanggal" else value, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
 private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
+                    dateFrom: String, onDateFrom: (String) -> Unit, dateTo: String, onDateTo: (String) -> Unit,
                     edit: (Noo) -> Unit, delete: (Long) -> Unit,
                     exportExcel: (List<Noo>) -> Unit, exportPdf: (List<Noo>) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -344,6 +373,16 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
         OutlinedTextField(search, onSearch, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Cari toko atau pemilik") }, leadingIcon = { Icon(Icons.Default.Search, null) },
             shape = RoundedCornerShape(12.dp), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            DateFilterButton("Dari tanggal", dateFrom, onDateFrom, Modifier.weight(1f))
+            DateFilterButton("Sampai tanggal", dateTo, onDateTo, Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { onDateFrom(""); onDateTo("") }, enabled = dateFrom.isNotBlank() || dateTo.isNotBlank()) {
+                Text("Hapus filter tanggal")
+            }
+            Text("Hasil: " + data.size, modifier = Modifier.padding(top = 10.dp), color = Color.Gray, fontSize = 12.sp)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { exportExcel(data) }, enabled = data.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Ekspor Excel") }
             OutlinedButton(onClick = { exportPdf(data) }, enabled = data.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Ekspor PDF") }
