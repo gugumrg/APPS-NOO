@@ -251,6 +251,11 @@ private class NooDb(context: android.content.Context) :
                 importAsset("regencies.csv", "region_regency", true)
                 importAsset("districts.csv", "region_district", true)
                 importAsset("villages.csv", "region_village", true)
+                val importedCount = database.rawQuery(
+                    "SELECT (SELECT COUNT(*) FROM region_province)+(SELECT COUNT(*) FROM region_regency)+" +
+                        "(SELECT COUNT(*) FROM region_district)+(SELECT COUNT(*) FROM region_village)", null
+                ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                require(importedCount == 91599) { "Master wilayah tidak lengkap: $importedCount dari 91.599 baris." }
                 database.insertWithOnConflict("app_meta", null, ContentValues().apply {
                     put("key", "region_master_2025"); put("value", "91599")
                 }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -719,8 +724,8 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
     var address by remember(initial) { mutableStateOf(initial?.address ?: "") }
-    var village by remember(initial) { mutableStateOf(initial?.village ?: "") }
-    var district by remember(initial) { mutableStateOf(initial?.district ?: "") }
+    var village by remember(initial) { mutableStateOf(if (initial?.villageCode.isNullOrBlank()) "" else initial.village) }
+    var district by remember(initial) { mutableStateOf(if (initial?.districtCode.isNullOrBlank()) "" else initial.district) }
     var payment by remember(initial) { mutableStateOf(initial?.payment ?: "Tunai") }
     var invoice by remember(initial) { mutableStateOf(initial?.invoiceLimit ?: "") }
     var rupiah by remember(initial) { mutableStateOf(initial?.rupiahLimit ?: "") }
