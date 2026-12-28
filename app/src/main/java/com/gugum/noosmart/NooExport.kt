@@ -185,11 +185,12 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             cell(0,12,y,14f); y+=14f
             row("DESA",n.village)
             row("KECAMATAN",n.district)
+            row("STATUS PENGAJUAN",n.status,18f)
             cell(0,2,y,18f,"TUNAI / KREDIT",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,n.payment)
             cell(6,8,y,36f,"LIMIT INVOICE",text,true); cell(8,12,y,36f,n.invoiceLimit); y+=18f
             cell(0,2,y,18f,"LIMIT RUPIAH",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,"Rp. ${n.rupiahLimit}"); y+=18f
             row("PEMILIK TOKO",n.owner)
-            row("NO. KTP/NPWP",n.ktp)
+            row("NIK / NO. KTP",n.ktp)
             row("NO. TELP / HP",n.phone)
             val sh=16f
             cell(0,2,y,sh,"TANDA TANGAN",text,true); cell(2,5,y,sh,"YANG MENGAJUKAN",text,true)
