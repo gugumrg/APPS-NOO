@@ -29,7 +29,7 @@ private val Bg = Color(0xFFF4F7FB)
 private val Ink = Color(0xFF17263C)
 
 data class Noo(
-    val id: Long = 0, val code: String = "", val division: String = "",
+    val id: Long = 0, val division: String = "",
     val store: String = "", val address: String = "", val village: String = "",
     val district: String = "", val payment: String = "Tunai", val invoiceLimit: String = "",
     val rupiahLimit: String = "", val owner: String = "", val ktp: String = "",
@@ -58,7 +58,6 @@ private class NooDb(context: android.content.Context) :
             null, null, "created DESC")
         c.use { while (it.moveToNext()) result += Noo(
             it.getLong(it.getColumnIndexOrThrow("id")),
-            it.getString(it.getColumnIndexOrThrow("code")) ?: "",
             it.getString(it.getColumnIndexOrThrow("division")) ?: "",
             it.getString(it.getColumnIndexOrThrow("store")) ?: "",
             it.getString(it.getColumnIndexOrThrow("address")) ?: "",
@@ -78,7 +77,7 @@ private class NooDb(context: android.content.Context) :
     }
     fun save(n: Noo): Long {
         val v = ContentValues().apply {
-            put("code", n.code); put("division", n.division); put("store", n.store)
+            put("division", n.division); put("store", n.store)
             put("address", n.address); put("village", n.village); put("district", n.district)
             put("payment", n.payment); put("invoiceLimit", n.invoiceLimit)
             put("rupiahLimit", n.rupiahLimit); put("owner", n.owner); put("ktp", n.ktp)
@@ -185,7 +184,7 @@ private fun SummaryCard(title: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
-    var code by remember(initial) { mutableStateOf(initial?.code ?: "") }
+    
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
     var address by remember(initial) { mutableStateOf(initial?.address ?: "") }
@@ -237,7 +236,7 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Batal") }
                 Button(onClick = {
                     if (store.isBlank() || owner.isBlank()) error = true
-                    else onSave(Noo(initial?.id ?: 0, code, division, store, address, village,
+                    else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis()))
                 }, modifier = Modifier.weight(1f)) {
