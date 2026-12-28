@@ -268,8 +268,8 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { Field("Kecamatan", district) { district = it } }
         item { Section("Pemilik toko") }
         item { Field("Nama pemilik *", owner) { owner = it } }
-        item { Field("Nomor KTP / NPWP", ktp) { ktp = it } }
-        item { Field("Nomor HP", phone) { phone = it } }
+        item { Field("Nomor KTP / NPWP *", ktp) { ktp = it } }
+        item { Field("Nomor HP *", phone) { phone = it } }
         item { Section("Pembayaran") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,17 +278,17 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
             }
         }
         if (payment == "Kredit") item { Field("Limit invoice", invoice) { invoice = it } }
-        item { Field("Limit rupiah", rupiah) { rupiah = it } }
+        item { Field("Limit rupiah", rupiah, { rupiah = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, prefix = "Rp.") }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
         item { SignaturePad(salesSign) { salesSign = it } }
-        if (error) item { Text("Nama toko dan nama pemilik wajib diisi.", color = Color.Red) }
+        if (error) item { Text("Nama toko, nama pemilik, nomor KTP/NPWP, dan nomor HP wajib diisi.", color = Color.Red) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Batal") }
                 Button(onClick = {
-                    if (store.isBlank() || owner.isBlank()) error = true
+                    if (store.isBlank() || owner.isBlank() || ktp.isBlank() || phone.isBlank()) error = true
                     else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis()))
@@ -328,9 +328,10 @@ private fun Section(text: String) {
 }
 
 @Composable
-private fun Field(label: String, value: String, change: (String) -> Unit) {
-    OutlinedTextField(value, change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp), singleLine = true)
+private fun Field(label: String, value: String, change: (String) -> Unit, prefix: String? = null) {
+    OutlinedTextField(value, change, label = { Text(label) },
+        leadingIcon = if (prefix != null) ({ Text(prefix, fontWeight = FontWeight.SemiBold) }) else null,
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true)
 }
 
 @Composable
