@@ -29,7 +29,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 }
                 row("DIVISI",n.division,18f)
                 row("NAMA TOKO",n.store,18f)
-                row("ALAMAT",n.address,30)
+                row("ALAMAT",n.address,30f)
                 append("<tr><td colspan='12' style='height:17px'></td></tr>")
                 row("DESA",n.village,18f)
                 row("KECAMATAN",n.district,18f)
