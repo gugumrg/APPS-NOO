@@ -72,6 +72,7 @@ private class NooDb(context: android.content.Context) :
         db.execSQL("""CREATE TABLE audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT, nooId INTEGER NOT NULL, action TEXT NOT NULL,
             detail TEXT NOT NULL, created INTEGER NOT NULL)""")
+        createRegionTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -250,7 +251,7 @@ private class NooDb(context: android.content.Context) :
                 importAsset("districts.csv", "region_district", true)
                 importAsset("villages.csv", "region_village", true)
                 database.insertWithOnConflict("app_meta", null, ContentValues().apply {
-                    put("key", "region_master_2025"); put("value", "91600")
+                    put("key", "region_master_2025"); put("value", "91599")
                 }, SQLiteDatabase.CONFLICT_REPLACE)
                 database.setTransactionSuccessful()
             } finally {
