@@ -269,13 +269,35 @@ private enum class Screen { Home, Form, Records, Settings }
 private fun NooApp(db: NooDb) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var exportRows by remember { mutableStateOf<List<Noo>>(emptyList()) }
-    val excelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.ms-excel")) { uri ->
+    var masterCount by remember { mutableIntStateOf(db.blacklistCount()) }
+    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val excelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
         if (uri != null) runCatching { exportNooExcel(context, uri, exportRows) }
-            .onFailure { android.widget.Toast.makeText(context, "Ekspor Excel gagal", android.widget.Toast.LENGTH_LONG).show() }
+            .onSuccess { android.widget.Toast.makeText(context, "Excel berhasil disimpan", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(context, "Ekspor Excel gagal: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
     val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) runCatching { exportNooPdf(context, uri, exportRows) }
-            .onFailure { android.widget.Toast.makeText(context, "Ekspor PDF gagal", android.widget.Toast.LENGTH_LONG).show() }
+            .onSuccess { android.widget.Toast.makeText(context, "PDF berhasil disimpan", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(context, "Ekspor PDF gagal: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val masterLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching { db.importNikMaster(context, uri) }
+            .onSuccess { (total, added) ->
+                masterCount = db.blacklistCount()
+                android.widget.Toast.makeText(context, "Master terbaca: $total NIK unik; $added data baru ditambahkan.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            .onFailure { android.widget.Toast.makeText(context, "Impor master gagal: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) runCatching { exportNooBackup(context, uri, db) }
+            .onSuccess { android.widget.Toast.makeText(context, "Backup berhasil disimpan", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(context, "Backup gagal: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        restoreUri = uri
     }
     var screen by remember { mutableStateOf(Screen.Home) }
     var records by remember { mutableStateOf(db.all()) }
@@ -304,23 +326,45 @@ private fun NooApp(db: NooDb) {
         ) { padding ->
             Box(Modifier.padding(padding)) {
                 when (screen) {
-                    Screen.Home -> Home(records) {
-                        editing = null; screen = Screen.Form
-                    }
-                    Screen.Form -> NooForm(editing, onCancel = { screen = Screen.Records },
+                    Screen.Home -> Home(records) { editing = null; screen = Screen.Form }
+                    Screen.Form -> NooForm(editing, validateNik = { value, id -> db.nikDuplicateReason(value, id) },
+                        onCancel = { screen = Screen.Records },
                         onSave = { db.save(it); refresh(); editing = null; screen = Screen.Records })
                     Screen.Records -> Records(records.filter {
                         val matchesSearch = search.isBlank() || it.store.contains(search, true) || it.owner.contains(search, true)
                         val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it.created))
                         matchesSearch && (dateFrom.isBlank() || day >= dateFrom) && (dateTo.isBlank() || day <= dateTo)
                     }, search, { search = it }, dateFrom, { dateFrom = it }, dateTo, { dateTo = it },
-                        { editing = it; screen = Screen.Form },
-                        { db.delete(it); refresh() },
-                        { exportRows = it; excelLauncher.launch("NOO-Formulir.xls") },
+                        { editing = it; screen = Screen.Form }, { db.delete(it); refresh() },
+                        { db.history(it) },
+                        { exportRows = it; excelLauncher.launch("NOO-Rekap.xlsx") },
                         { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
-                    Screen.Settings -> Settings()
+                    Screen.Settings -> Settings(masterCount,
+                        { masterLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
+                        { backupLauncher.launch("NOO-SMART-Backup.zip") },
+                        { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) })
                 }
             }
+        }
+        restoreUri?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { restoreUri = null },
+                title = { Text("Pulihkan backup?") },
+                text = { Text("Pemulihan akan mengganti seluruh data NOO dan master blacklist di HP ini dengan isi file backup. Pastikan Anda sudah membuat backup terbaru. File backup berisi data pribadi dan tanda tangan.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching { importNooBackup(context, uri, db) }
+                            .onSuccess {
+                                refresh()
+                                masterCount = db.blacklistCount()
+                                android.widget.Toast.makeText(context, "Backup berhasil dipulihkan", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                            .onFailure { android.widget.Toast.makeText(context, "Pemulihan gagal: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                        restoreUri = null
+                    }) { Text("Pulihkan") }
+                },
+                dismissButton = { TextButton(onClick = { restoreUri = null }) { Text("Batal") } }
+            )
         }
     }
 }
