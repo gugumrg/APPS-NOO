@@ -25,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -272,8 +274,8 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { Field("Kecamatan", district) { district = it } }
         item { Section("Pemilik toko") }
         item { Field("Nama pemilik *", owner) { owner = it } }
-        item { Field("Nomor KTP / NPWP *", ktp) { ktp = it } }
-        item { Field("Nomor HP *", phone) { phone = it } }
+        item { Field("Nomor KTP / NPWP *", ktp, keyboardType = KeyboardType.Number) { ktp = it.filter(Char::isDigit) } }
+        item { Field("Nomor HP *", phone, keyboardType = KeyboardType.Phone) { phone = it.filter(Char::isDigit) } }
         item { Section("Pembayaran") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -281,8 +283,8 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
                 FilterChip(payment == "Kredit", { payment = "Kredit" }, label = { Text("Kredit") })
             }
         }
-        if (payment == "Kredit") item { Field("Limit invoice", invoice) { invoice = it } }
-        item { Field("Limit rupiah", rupiah, prefix = "Rp.") { rupiah = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } } }
+        item { Field("Limit invoice", invoice, keyboardType = KeyboardType.Number) { invoice = it.filter(Char::isDigit) } }
+        item { Field("Limit rupiah", rupiah, prefix = "Rp.", keyboardType = KeyboardType.Number) { rupiah = formatRupiah(it) } }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
@@ -331,8 +333,14 @@ private fun Section(text: String) {
         modifier = Modifier.padding(top = 8.dp))
 }
 
+private fun formatRupiah(input: String): String {
+    val digits = input.filter(Char::isDigit).trimStart('0')
+    if (digits.isEmpty()) return ""
+    return digits.reversed().chunked(3).joinToString(".").reversed()
+}
+
 @Composable
-private fun Field(label: String, value: String, prefix: String? = null, change: (String) -> Unit) {
+private fun Field(label: String, value: String, prefix: String? = null, keyboardType: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
     OutlinedTextField(value, change, label = { Text(label) },
         leadingIcon = if (prefix != null) ({ Text(prefix, fontWeight = FontWeight.SemiBold) }) else null,
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true)
