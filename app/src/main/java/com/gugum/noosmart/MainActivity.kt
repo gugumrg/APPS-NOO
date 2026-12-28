@@ -33,18 +33,23 @@ data class Noo(
     val store: String = "", val address: String = "", val village: String = "",
     val district: String = "", val payment: String = "Tunai", val invoiceLimit: String = "",
     val rupiahLimit: String = "", val owner: String = "", val ktp: String = "",
-    val phone: String = "", val created: Long = System.currentTimeMillis()
+    val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis()
 )
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 1) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
             address TEXT, village TEXT, district TEXT, payment TEXT, invoiceLimit TEXT,
-            rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, created INTEGER NOT NULL)""")
+            rupiahLimit TEXT, owner TEXT, ktp TEXT, phone TEXT, ownerSign TEXT NOT NULL DEFAULT '', salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)""")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN ownerSign TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN salesSign TEXT NOT NULL DEFAULT ''")
+        }
+    }
     fun all(query: String = ""): List<Noo> {
         val result = mutableListOf<Noo>()
         val c = readableDatabase.query("noo", null,
@@ -65,6 +70,8 @@ private class NooDb(context: android.content.Context) :
             it.getString(it.getColumnIndexOrThrow("owner")) ?: "",
             it.getString(it.getColumnIndexOrThrow("ktp")) ?: "",
             it.getString(it.getColumnIndexOrThrow("phone")) ?: "",
+            it.getString(it.getColumnIndexOrThrow("ownerSign")) ?: "",
+            it.getString(it.getColumnIndexOrThrow("salesSign")) ?: "",
             it.getLong(it.getColumnIndexOrThrow("created"))
         ) }
         return result
@@ -75,7 +82,7 @@ private class NooDb(context: android.content.Context) :
             put("address", n.address); put("village", n.village); put("district", n.district)
             put("payment", n.payment); put("invoiceLimit", n.invoiceLimit)
             put("rupiahLimit", n.rupiahLimit); put("owner", n.owner); put("ktp", n.ktp)
-            put("phone", n.phone); put("created", n.created)
+            put("phone", n.phone); put("ownerSign", n.ownerSign); put("salesSign", n.salesSign); put("created", n.created)
         }
         return if (n.id == 0L) writableDatabase.insert("noo", null, v)
         else { writableDatabase.update("noo", v, "id=?", arrayOf(n.id.toString())); n.id }
@@ -128,7 +135,7 @@ private fun NooApp(db: NooDb) {
                         onSave = { db.save(it); refresh(); editing = null; screen = Screen.Records })
                     Screen.Records -> Records(records.filter {
                         search.isBlank() || it.store.contains(search, true) ||
-                            it.owner.contains(search, true) || it.code.contains(search, true)
+                            it.owner.contains(search, true)
                     }, search, { search = it }, { editing = it; screen = Screen.Form },
                         { db.delete(it); refresh() })
                     Screen.Settings -> Settings()
@@ -190,6 +197,8 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
     var owner by remember(initial) { mutableStateOf(initial?.owner ?: "") }
     var ktp by remember(initial) { mutableStateOf(initial?.ktp ?: "") }
     var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
+    var ownerSign by remember(initial) { mutableStateOf(initial?.ownerSign ?: "") }
+    var salesSign by remember(initial) { mutableStateOf(initial?.salesSign ?: "") }
     var error by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -199,7 +208,7 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
             Text("Isi data outlet. Semua data disimpan di HP ini.", color = Color.Gray, fontSize = 12.sp)
         }
         item { Section("Identitas outlet") }
-        item { Field("Kode customer", code) { code = it } }
+        
         item { Field("Divisi", division) { division = it } }
         item { Field("Nama toko *", store) { store = it } }
         item { Field("Alamat", address) { address = it } }
@@ -218,6 +227,10 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         }
         if (payment == "Kredit") item { Field("Limit invoice", invoice) { invoice = it } }
         item { Field("Limit rupiah", rupiah) { rupiah = it } }
+        item { Section("Tanda tangan pemilik toko") }
+        item { SignaturePad(ownerSign) { ownerSign = it } }
+        item { Section("Tanda tangan Sales") }
+        item { SignaturePad(salesSign) { salesSign = it } }
         if (error) item { Text("Nama toko dan nama pemilik wajib diisi.", color = Color.Red) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,7 +238,7 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
                 Button(onClick = {
                     if (store.isBlank() || owner.isBlank()) error = true
                     else onSave(Noo(initial?.id ?: 0, code, division, store, address, village,
-                        district, payment, invoice, rupiah, owner, ktp, phone,
+                        district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis()))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
@@ -267,7 +280,7 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
                         shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(item.store, fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp)
-                            Text(item.owner + if (item.code.isNotBlank()) " • " + item.code else "",
+                            Text(item.owner,
                                 color = Color.Gray, fontSize = 12.sp)
                             Text(item.address, color = Color.Gray, fontSize = 11.sp)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
