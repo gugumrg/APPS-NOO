@@ -527,7 +527,7 @@ private fun NooApp(db: NooDb) {
             Box(Modifier.padding(padding)) {
                 when (screen) {
                     Screen.Home -> Home(records) { editing = null; screen = Screen.Form }
-                    Screen.Form -> NooForm(editing, masterCount, validateNik = { value, id -> db.nikDuplicateReason(value, id) },
+                    Screen.Form -> NooForm(editing, masterCount, db, validateNik = { value, id -> db.nikDuplicateReason(value, id) },
                         onCancel = { screen = Screen.Records },
                         onSave = { db.save(it); refresh(); editing = null; screen = Screen.Records })
                     Screen.Records -> Records(records.filter {
@@ -714,7 +714,7 @@ private fun RegionPicker(
 }
 
 @Composable
-private fun NooForm(initial: Noo?, masterCount: Int, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
+private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
     
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
@@ -730,6 +730,16 @@ private fun NooForm(initial: Noo?, masterCount: Int, validateNik: (String, Long)
     var ownerSign by remember(initial) { mutableStateOf(initial?.ownerSign ?: "") }
     var salesSign by remember(initial) { mutableStateOf(initial?.salesSign ?: "") }
     var status by remember(initial) { mutableStateOf(initial?.status ?: "Draft") }
+    var provinceCode by remember(initial) { mutableStateOf(initial?.provinceCode ?: "") }
+    var province by remember(initial) { mutableStateOf(initial?.province ?: "") }
+    var regencyCode by remember(initial) { mutableStateOf(initial?.regencyCode ?: "") }
+    var regency by remember(initial) { mutableStateOf(initial?.regency ?: "") }
+    var districtCode by remember(initial) { mutableStateOf(initial?.districtCode ?: "") }
+    var villageCode by remember(initial) { mutableStateOf(initial?.villageCode ?: "") }
+    val provinceOptions = remember(db) { db.provinces() }
+    val regencyOptions = remember(provinceCode) { db.regencies(provinceCode) }
+    val districtOptions = remember(regencyCode) { db.districts(regencyCode) }
+    val villageOptions = remember(districtCode) { db.villages(districtCode) }
     var errorText by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -748,8 +758,29 @@ private fun NooForm(initial: Noo?, masterCount: Int, validateNik: (String, Long)
         item { Field("Divisi", division) { division = it } }
         item { Field("Nama toko *", store) { store = it } }
         item { Field("Alamat", address) { address = it } }
-        item { Field("Desa / Kelurahan", village) { village = it } }
-        item { Field("Kecamatan", district) { district = it } }
+        item { Section("Wilayah outlet") }
+        item {
+            RegionPicker("Provinsi", province, provinceOptions) { selected ->
+                provinceCode = selected.code; province = selected.name
+                regencyCode = ""; regency = ""; districtCode = ""; district = ""; villageCode = ""; village = ""
+            }
+        }
+        item {
+            RegionPicker("Kabupaten / Kota", regency, regencyOptions, provinceCode.isNotBlank()) { selected ->
+                regencyCode = selected.code; regency = selected.name
+                districtCode = ""; district = ""; villageCode = ""; village = ""
+            }
+        }
+        item {
+            RegionPicker("Kecamatan", district, districtOptions, regencyCode.isNotBlank()) { selected ->
+                districtCode = selected.code; district = selected.name; villageCode = ""; village = ""
+            }
+        }
+        item {
+            RegionPicker("Desa / Kelurahan", village, villageOptions, districtCode.isNotBlank()) { selected ->
+                villageCode = selected.code; village = selected.name
+            }
+        }
         item { Section("Pemilik toko") }
         item { Field("Nama pemilik *", owner) { owner = it } }
         item { Field("NIK / No. KTP (16 digit) *", ktp, keyboardType = KeyboardType.Number) { ktp = normalizeNik(it).take(16) } }
@@ -788,13 +819,16 @@ private fun NooForm(initial: Noo?, masterCount: Int, validateNik: (String, Long)
                     val validation = when {
                         store.isBlank() || owner.isBlank() || phone.isBlank() || ktp.isBlank() ->
                             "Nama toko, nama pemilik, NIK, dan nomor HP wajib diisi."
+                        provinceCode.isBlank() || regencyCode.isBlank() || districtCode.isBlank() || villageCode.isBlank() ->
+                            "Pilih provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan."
                         normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
                         else -> validateNik(ktp, initial?.id ?: 0L)
                     }
                     if (validation != null) errorText = validation
                     else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
-                        initial?.created ?: System.currentTimeMillis(), status))
+                        initial?.created ?: System.currentTimeMillis(), status,
+                        provinceCode, province, regencyCode, regency, districtCode, villageCode))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
                 }
