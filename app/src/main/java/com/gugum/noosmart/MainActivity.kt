@@ -281,8 +281,6 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { Field("Limit rupiah", rupiah) { rupiah = it } }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
-        item { Section("Tanda tangan pemilik toko") }
-        item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
         item { SignaturePad(salesSign) { salesSign = it } }
         if (error) item { Text("Nama toko dan nama pemilik wajib diisi.", color = Color.Red) }
