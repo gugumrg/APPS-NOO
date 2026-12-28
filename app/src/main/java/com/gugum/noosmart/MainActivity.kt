@@ -281,8 +281,6 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
         item { Field("Limit rupiah", rupiah) { rupiah = it } }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
-        item { Section("Tanda tangan Sales") }
-        item { SignaturePad(salesSign) { salesSign = it } }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
@@ -345,7 +343,7 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
         Text("Data NOO", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink,
             modifier = Modifier.padding(top = 18.dp))
         OutlinedTextField(search, onSearch, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Cari toko, pemilik, kode") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+            placeholder = { Text("Cari toko atau pemilik") }, leadingIcon = { Icon(Icons.Default.Search, null) },
             shape = RoundedCornerShape(12.dp), singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { exportExcel(data) }, enabled = data.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Ekspor Excel") }
