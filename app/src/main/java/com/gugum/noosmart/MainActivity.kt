@@ -133,7 +133,7 @@ private fun NooApp(db: NooDb) {
         ) { padding ->
             Box(Modifier.padding(padding)) {
                 when (screen) {
-                    Screen.Home -> Home(records.size, records.count { sameMonth(it.created) }) {
+                    Screen.Home -> Home(records) {
                         editing = null; screen = Screen.Form
                     }
                     Screen.Form -> NooForm(editing, onCancel = { screen = Screen.Records },
@@ -156,24 +156,57 @@ private fun sameMonth(time: Long): Boolean {
 }
 
 @Composable
-private fun Home(total: Int, month: Int, create: () -> Unit) {
+private fun Home(records: List<Noo>, create: () -> Unit) {
+    val now = System.currentTimeMillis()
+    val current = records.count { sameMonth(it.created, now) }
+    val monthly = (5 downTo 0).map { offset ->
+        val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, -offset) }
+        val count = records.count { sameMonth(it.created, cal.timeInMillis) }
+        SimpleDateFormat("MMM", Locale("id")).format(cal.time) to count
+    }
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("NOO SMART", color = Blue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Text("Dashboard", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Ringkasan pengajuan outlet baru di perangkat ini.", color = Color.Gray)
+        Text("Ringkasan berdasarkan data yang tersimpan di HP ini.", color = Color.Gray)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryCard("Total NOO", total.toString(), Modifier.weight(1f))
-            SummaryCard("Bulan ini", month.toString(), Modifier.weight(1f))
+            SummaryCard("Total NOO", records.size.toString(), Modifier.weight(1f))
+            SummaryCard("Bulan ini", current.toString(), Modifier.weight(1f))
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Status data", fontWeight = FontWeight.Bold)
-                Text("$total data tersimpan secara lokal.", color = Color.Gray)
-                Text("Data tidak dikirim ke server atau cloud.", color = Color.Gray, fontSize = 12.sp)
+            Column(Modifier.padding(16.dp)) {
+                Text("Grafik NOO 6 bulan terakhir", fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.height(14.dp))
+                MonthlyChart(monthly)
             }
         }
         Button(onClick = create, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Buat formulir NOO")
+        }
+    }
+}
+
+private fun sameMonth(time: Long, reference: Long): Boolean {
+    val a = java.util.Calendar.getInstance().apply { timeInMillis = time }
+    val b = java.util.Calendar.getInstance().apply { timeInMillis = reference }
+    return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+        a.get(java.util.Calendar.MONTH) == b.get(java.util.Calendar.MONTH)
+}
+
+@Composable
+private fun MonthlyChart(data: List<Pair<String, Int>>) {
+    val max = (data.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+        data.forEach { (month, count) ->
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom, modifier = Modifier.weight(1f)) {
+                Text(count.toString(), fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.width(22.dp).height((82f * count / max).coerceAtLeast(3f).dp)
+                    .background(Blue, RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
+                Spacer(Modifier.height(5.dp))
+                Text(month, fontSize = 10.sp, color = Color.Gray)
+            }
         }
     }
 }
