@@ -166,7 +166,7 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
                     c.drawText(s,tx,yy+hh/2f+2.5f,p)
                 }
             }
-            val titleH=heights[0]
+            val titleH=18f
             cell(0,12,y,titleH,"",bold,true)
             bold.textSize=13.5f
             c.drawText("FORM PENGAJUAN CUSTOMER BARU (NOO)",(pageW-bold.measureText("FORM PENGAJUAN CUSTOMER BARU (NOO)"))/2,y+14.5f,bold)
@@ -174,19 +174,19 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             y+=titleH
             val datePaint = Paint(text).apply { textSize=7.5f; textAlign=Paint.Align.RIGHT }
             c.drawText("Tanggal pengajuan: ${formatNooDate(n.created)}",right-4f,y+10f,datePaint)
-            y+=12f
+            y+=10f
             cell(0,10,y,heights[1]); cell(10,12,y,heights[1]+heights[2])
             y+=heights[1]
             cell(10,12,y,heights[2],"KODE CUSTOMER",text,true); y+=heights[2]
-            fun row(label:String,value:String,h:Float=22f) {
+            fun row(label:String,value:String,h:Float=18f) {
                 cell(0,2,y,h,label,text); cell(2,3,y,h,":",text,true); cell(3,12,y,h,value,text); y+=h
             }
             row("DIVISI",n.division)
             row("NAMA TOKO",n.store)
             row("PROVINSI",n.province)
             row("KABUPATEN / KOTA",n.regency)
-            row("ALAMAT",n.address,24f)
-            cell(0,12,y,14f); y+=14f
+            row("ALAMAT",n.address,20f)
+            cell(0,12,y,8f); y+=8f
             row("KECAMATAN",n.district)
             row("DESA / KELURAHAN",n.village)
             row("STATUS PENGAJUAN",n.status,18f)
@@ -196,16 +196,16 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             row("PEMILIK TOKO",n.owner)
             row("NIK / NO. KTP",n.ktp)
             row("NO. TELP / HP",n.phone)
-            val sh=16f
+            val sh=14f
             cell(0,2,y,sh,"TANDA TANGAN",text,true); cell(2,5,y,sh,"YANG MENGAJUKAN",text,true)
             cell(5,8,y,sh,"MENGETAHUI",text,true); cell(8,12,y,sh,"MENYETUJUI",text,true); y+=sh
-            val boxH=48f
+            val boxH=40f
             cell(0,2,y,boxH); cell(2,5,y,boxH); cell(5,8,y,boxH); cell(8,12,y,boxH)
             drawSignature(c,n.ownerSign,x[0]+4f,y+4f,(x[2]-x[0]-8f),boxH-8f)
             drawSignature(c,n.salesSign,x[2]+4f,y+4f,(x[5]-x[2]-8f),boxH-8f)
             y+=boxH
-            cell(0,2,y,16f,"PEMILIK TOKO",text,true); cell(2,5,y,16f,"SALESMAN",text,true)
-            cell(5,7,y,16f,"SESKO",text,true); cell(7,9,y,16f,"OM",text,true); cell(9,12,y,16f)
+            cell(0,2,y,14f,"PEMILIK TOKO",text,true); cell(2,5,y,14f,"SALESMAN",text,true)
+            cell(5,7,y,14f,"SESKO",text,true); cell(7,9,y,14f,"OM",text,true); cell(9,12,y,14f)
         }
         val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.DKGRAY; textSize=7f; textAlign=Paint.Align.CENTER }
         c.drawText("DOKUMEN INTERNAL • FORM PENGAJUAN CUSTOMER BARU",pageW/2f,830f,footer)
