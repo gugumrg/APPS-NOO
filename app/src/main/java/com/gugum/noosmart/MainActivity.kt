@@ -434,9 +434,31 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = NooDb(this)
-        runCatching { db.ensureBundledNikMaster(this) }
-            .onFailure { android.widget.Toast.makeText(this, "Master NIK bawaan gagal dimuat: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-        setContent { NooApp(db) }
+        setContent {
+            var ready by remember { mutableStateOf(false) }
+            var setupError by remember { mutableStateOf("") }
+            LaunchedEffect(Unit) {
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        db.ensureBundledNikMaster(this@MainActivity)
+                        db.ensureRegionMaster(this@MainActivity)
+                    }
+                }.onSuccess { ready = true }
+                    .onFailure { setupError = it.message ?: "Gagal menyiapkan data bawaan." }
+            }
+            if (ready) NooApp(db) else {
+                MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Bg)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator()
+                            Text("Menyiapkan database wilayah dan blacklist NIK…", color = Ink)
+                            if (setupError.isNotBlank()) Text(setupError, color = Color.Red)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
