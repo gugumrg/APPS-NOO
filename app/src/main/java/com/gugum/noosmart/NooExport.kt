@@ -27,17 +27,17 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 fun row(label:String, value:String, height:Int=22) {
                     append("<tr><td class='label' colspan='2' style='height:${height}px'>${htmlEscape(label)}</td><td class='colon'>:</td><td colspan='9'>${htmlEscape(value)}</td></tr>")
                 }
-                row("DIVISI",n.division)
-                row("NAMA TOKO",n.store)
+                row("DIVISI",n.division,18f)
+                row("NAMA TOKO",n.store,18f)
                 row("ALAMAT",n.address,30)
                 append("<tr><td colspan='12' style='height:17px'></td></tr>")
-                row("DESA",n.village)
-                row("KECAMATAN",n.district)
+                row("DESA",n.village,18f)
+                row("KECAMATAN",n.district,18f)
                 append("<tr><td colspan='2'>TUNAI / KREDIT</td><td class='colon'>:</td><td colspan='3'>${htmlEscape(n.payment)}</td><td colspan='2' rowspan='2' style='text-align:center;vertical-align:middle'>LIMIT INVOICE</td><td colspan='4' rowspan='2'>${htmlEscape(n.invoiceLimit)}</td></tr>")
                 append("<tr><td colspan='2'>LIMIT RUPIAH</td><td class='colon'>:</td><td colspan='3'>Rp. ${htmlEscape(n.rupiahLimit)}</td></tr>")
-                row("PEMILIK TOKO",n.owner)
-                row("NO. KTP/NPWP",n.ktp)
-                row("NO. TELP / HP",n.phone)
+                row("PEMILIK TOKO",n.owner,18f)
+                row("NO. KTP/NPWP",n.ktp,18f)
+                row("NO. TELP / HP",n.phone,18f)
                 append("<tr><td class='sighead' colspan='2'>TANDA TANGAN</td><td class='sighead' colspan='3'>YANG MENGAJUKAN</td><td class='sighead' colspan='3'>MENGETAHUI</td><td class='sighead' colspan='4'>MENYETUJUI</td></tr>")
                 append("<tr><td class='sigbox' colspan='2'>${signatureText(n.ownerSign)}</td><td class='sigbox' colspan='3'>${signatureText(n.salesSign)}</td><td class='sigbox' colspan='3'></td><td class='sigbox' colspan='4'></td></tr>")
                 append("<tr><td class='siglabel' colspan='2'>PEMILIK TOKO</td><td class='siglabel' colspan='3'>SALESMAN</td><td class='siglabel' colspan='2'>SESKO</td><td class='siglabel' colspan='2'>OM</td><td colspan='3'></td></tr>")
@@ -61,12 +61,12 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
     val formW = right-left
     val col = floatArrayOf(0f,54f,108f,126f,201f,276f,351f,391f,431f,471f,511f,547f,571f)
     val scale = formW / 571f
-    val heights = floatArrayOf(24f,18f,18f,22f,22f,30f,18f,22f,22f,22f,22f,22f,22f,22f,20f,62f,18f)
+    val heights = floatArrayOf(20f,14f,14f,18f,18f,24f,14f,18f,18f,18f,18f,18f,18f,18f,16f,48f,16f)
     records.forEachIndexed { index, n ->
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595,842,index+1).create())
         val c = page.canvas
         repeat(2) { copy ->
-            val top = if (copy == 0) 8f else 425f
+            val top = if (copy == 0) 8f else 421f
             val x = FloatArray(col.size) { left + col[it]*scale }
             var y = top
             val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; style=Paint.Style.STROKE; strokeWidth=0.55f }
@@ -96,26 +96,26 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             }
             row("DIVISI",n.division)
             row("NAMA TOKO",n.store)
-            row("ALAMAT",n.address,30f)
-            cell(0,12,y,18f); y+=18f
+            row("ALAMAT",n.address,24f)
+            cell(0,12,y,14f); y+=14f
             row("DESA",n.village)
             row("KECAMATAN",n.district)
-            cell(0,2,y,22f,"TUNAI / KREDIT",text); cell(2,3,y,22f,":",text,true); cell(3,6,y,22f,n.payment)
-            cell(6,8,y,44f,"LIMIT INVOICE",text,true); cell(8,12,y,44f,n.invoiceLimit); y+=22f
-            cell(0,2,y,22f,"LIMIT RUPIAH",text); cell(2,3,y,22f,":",text,true); cell(3,6,y,22f,"Rp. ${n.rupiahLimit}"); y+=22f
+            cell(0,2,y,18f,"TUNAI / KREDIT",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,n.payment)
+            cell(6,8,y,36f,"LIMIT INVOICE",text,true); cell(8,12,y,36f,n.invoiceLimit); y+=18f
+            cell(0,2,y,18f,"LIMIT RUPIAH",text); cell(2,3,y,18f,":",text,true); cell(3,6,y,18f,"Rp. ${n.rupiahLimit}"); y+=22f
             row("PEMILIK TOKO",n.owner)
             row("NO. KTP/NPWP",n.ktp)
             row("NO. TELP / HP",n.phone)
-            val sh=20f
+            val sh=16f
             cell(0,2,y,sh,"TANDA TANGAN",text,true); cell(2,5,y,sh,"YANG MENGAJUKAN",text,true)
             cell(5,8,y,sh,"MENGETAHUI",text,true); cell(8,12,y,sh,"MENYETUJUI",text,true); y+=sh
-            val boxH=62f
+            val boxH=48f
             cell(0,2,y,boxH); cell(2,5,y,boxH); cell(5,8,y,boxH); cell(8,12,y,boxH)
             drawSignature(c,n.ownerSign,x[0]+4f,y+4f,(x[2]-x[0]-8f),boxH-8f)
             drawSignature(c,n.salesSign,x[2]+4f,y+4f,(x[5]-x[2]-8f),boxH-8f)
             y+=boxH
-            cell(0,2,y,18f,"PEMILIK TOKO",text,true); cell(2,5,y,18f,"SALESMAN",text,true)
-            cell(5,7,y,18f,"SESKO",text,true); cell(7,9,y,18f,"OM",text,true); cell(9,12,y,18f)
+            cell(0,2,y,16f,"PEMILIK TOKO",text,true); cell(2,5,y,16f,"SALESMAN",text,true)
+            cell(5,7,y,16f,"SESKO",text,true); cell(7,9,y,16f,"OM",text,true); cell(9,12,y,16f)
         }
         doc.finishPage(page)
     }
