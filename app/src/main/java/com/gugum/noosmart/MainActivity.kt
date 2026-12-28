@@ -594,7 +594,10 @@ private fun DateFilterButton(label: String, value: String, onChange: (String) ->
 private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
                     dateFrom: String, onDateFrom: (String) -> Unit, dateTo: String, onDateTo: (String) -> Unit,
                     edit: (Noo) -> Unit, delete: (Long) -> Unit,
+                    history: (Long) -> List<String>,
                     exportExcel: (List<Noo>) -> Unit, exportPdf: (List<Noo>) -> Unit) {
+    var historyItem by remember { mutableStateOf<Noo?>(null) }
+    var deleteItem by remember { mutableStateOf<Noo?>(null) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text("Data NOO", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink,
             modifier = Modifier.padding(top = 18.dp))
@@ -626,12 +629,26 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
                         shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(item.store, fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp)
-                            Text(item.owner,
-                                color = Color.Gray, fontSize = 12.sp)
+                            Text(item.owner, color = Color.Gray, fontSize = 12.sp)
                             Text(item.address, color = Color.Gray, fontSize = 11.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(item.status, color = when (item.status) {
+                                    "Disetujui" -> Color(0xFF16804A)
+                                    "Ditolak" -> Color(0xFFB42318)
+                                    "Diajukan" -> Blue
+                                    else -> Color.Gray
+                                }, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text(SimpleDateFormat("dd MMM yyyy", Locale("id")).format(Date(item.created)),
+                                    color = Color.Gray, fontSize = 11.sp)
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { edit(item) }) { Icon(Icons.Default.Edit, null); Text("Edit") }
-                                TextButton(onClick = { delete(item.id) }) {
+                                TextButton(onClick = { historyItem = item }) {
+                                    Icon(Icons.Default.History, null); Text("Riwayat")
+                                }
+                                TextButton(onClick = { edit(item) }) {
+                                    Icon(Icons.Default.Edit, null); Text("Edit")
+                                }
+                                TextButton(onClick = { deleteItem = item }) {
                                     Icon(Icons.Default.Delete, null, tint = Color.Red); Text("Hapus", color = Color.Red)
                                 }
                             }
@@ -641,20 +658,69 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
             }
         }
     }
+    historyItem?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { historyItem = null },
+            title = { Text("Riwayat • ${selected.store}") },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    val logs = history(selected.id)
+                    if (logs.isEmpty()) Text("Belum ada riwayat.")
+                    else logs.forEach { Text(it, Modifier.padding(vertical = 5.dp), fontSize = 12.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { historyItem = null }) { Text("Tutup") } }
+        )
+    }
+    deleteItem?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { deleteItem = null },
+            title = { Text("Hapus NOO?") },
+            text = { Text("Data ${selected.store} akan dihapus dari daftar pada perangkat ini.") },
+            confirmButton = {
+                TextButton(onClick = { delete(selected.id); deleteItem = null }) { Text("Hapus", color = Color.Red) }
+            },
+            dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("Batal") } }
+        )
+    }
 }
 
 @Composable
-private fun Settings() {
+private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: () -> Unit, restoreBackup: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Pengaturan", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Mode penyimpanan", fontWeight = FontWeight.Bold)
-                Text("Database SQLite lokal di penyimpanan internal aplikasi.")
-                Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.",
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
+                Text("$masterCount NIK unik tersimpan secara lokal.")
+                Text("Impor ALL CUST.xlsx dari kolom U (NIK). Data master digabung, tidak menghapus blacklist sebelumnya.",
                     color = Color.Gray, fontSize = 12.sp)
+                Button(onClick = importMaster, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.UploadFile, null); Spacer(Modifier.width(6.dp)); Text("Impor ALL CUST.xlsx")
+                }
             }
         }
-        Text("Versi awal 0.2.0 • NOO Smart Mobile", color = Color.Gray, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Backup dan pemulihan", fontWeight = FontWeight.Bold)
+                Text("Simpan data NOO, tanda tangan, status, riwayat, dan master blacklist untuk dipindahkan ke HP lain.")
+                Button(onClick = createBackup, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Backup, null); Spacer(Modifier.width(6.dp)); Text("Buat backup")
+                }
+                OutlinedButton(onClick = restoreBackup, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Restore, null); Spacer(Modifier.width(6.dp)); Text("Pulihkan backup")
+                }
+                Text("File backup mengandung data pribadi (NIK, nomor HP, dan tanda tangan). Simpan di lokasi yang aman.",
+                    color = Color(0xFF9A6700), fontSize = 11.sp)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Mode penyimpanan", fontWeight = FontWeight.Bold)
+                Text("Database SQLite lokal di penyimpanan internal aplikasi.")
+                Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.", color = Color.Gray, fontSize = 12.sp)
+            }
+        }
+        Text("NOO SMART • Offline", color = Color.Gray, fontSize = 12.sp)
     }
 }
