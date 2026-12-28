@@ -142,6 +142,9 @@ private class NooDb(context: android.content.Context) :
     fun nikDuplicateReason(value: String, excludingId: Long): String? {
         val normalized = normalizeNik(value)
         if (normalized.length != 16) return "NIK harus terdiri dari 16 digit."
+        if (excludingId > 0L && all().any { it.id == excludingId && normalizeNik(it.ktp) == normalized }) {
+            return null
+        }
         val hash = nikDigest(normalized)
         readableDatabase.rawQuery("SELECT 1 FROM nik_blacklist WHERE hash=? LIMIT 1", arrayOf(hash)).use {
             if (it.moveToFirst()) return "NIK sudah tercatat dalam master blacklist ALL CUST."
