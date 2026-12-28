@@ -28,45 +28,108 @@ private fun groupNooForPages(records: List<Noo>): List<List<Noo>> {
     return pages
 }
 
-fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
-    val widths = listOf(9,8,2,15,15,15,8,8,8,9,10,10)
-    val html = buildString {
-        append("<html><head><meta charset='UTF-8'><style>")
-        append("@page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#111}.sheet{page-break-after:always;display:flex;flex-direction:column;gap:7mm}.sheet:last-child{page-break-after:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0;page-break-inside:avoid;border:1.2px solid #222}td{border:1px solid #555;padding:3px 4px;font-size:9pt;vertical-align:middle;overflow-wrap:anywhere}.title{font-size:15pt;font-weight:bold;text-align:center;height:30px;border:1.4px solid #222;letter-spacing:.3px}.blank{height:17px}.field{height:22px}.label{white-space:nowrap;font-weight:600;background:#f2f4f7}.colon{text-align:center}.sighead{height:20px;text-align:center;font-size:8pt;font-weight:bold;background:#f2f4f7}.sigbox{height:58px;text-align:center;vertical-align:bottom}.siglabel{height:18px;text-align:center;font-size:7.5pt;font-weight:bold}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}.docdate{font-size:8pt;text-align:right;color:#333;padding:3px 5px;border:0}</style></head><body>")
-        groupNooForPages(records).forEach { group ->
-            append("<div class='sheet'>")
-            group.forEach { n ->
-                append("<table><colgroup>")
-                widths.forEach { append("<col style='width:$it%'>") }
-                append("</colgroup>")
-                append("<tr><td class='title' colspan='12'>FORM PENGAJUAN CUSTOMER BARU (NOO)</td></tr>")
-                append("<tr><td class='docdate' colspan='12'>Tanggal pengajuan: ${formatNooDate(n.created)}</td></tr>")
-                append("<tr class='blank'><td colspan='10'></td><td colspan='2' style='height:30px'></td></tr>")
-                append("<tr><td colspan='10'></td><td colspan='2' style='text-align:center;font-size:7pt'>KODE CUSTOMER</td></tr>")
-                fun row(label:String, value:String, height:Float=22f) {
-                    append("<tr><td class='label' colspan='2' style='height:${height.toInt()}px'>${htmlEscape(label)}</td><td class='colon'>:</td><td colspan='9'>${htmlEscape(value)}</td></tr>")
-                }
-                row("DIVISI",n.division,18f)
-                row("NAMA TOKO",n.store,18f)
-                row("ALAMAT",n.address,30f)
-                append("<tr><td colspan='12' style='height:17px'></td></tr>")
-                row("DESA",n.village,18f)
-                row("KECAMATAN",n.district,18f)
-                append("<tr><td colspan='2'>TUNAI / KREDIT</td><td class='colon'>:</td><td colspan='3'>${htmlEscape(n.payment)}</td><td colspan='2' rowspan='2' style='text-align:center;vertical-align:middle'>LIMIT INVOICE</td><td colspan='4' rowspan='2'>${htmlEscape(n.invoiceLimit)}</td></tr>")
-                append("<tr><td colspan='2'>LIMIT RUPIAH</td><td class='colon'>:</td><td colspan='3'>Rp. ${htmlEscape(n.rupiahLimit)}</td></tr>")
-                row("PEMILIK TOKO",n.owner,18f)
-                row("NO. KTP/NPWP",n.ktp,18f)
-                row("NO. TELP / HP",n.phone,18f)
-                append("<tr><td class='sighead' colspan='2'>TANDA TANGAN</td><td class='sighead' colspan='3'>YANG MENGAJUKAN</td><td class='sighead' colspan='3'>MENGETAHUI</td><td class='sighead' colspan='4'>MENYETUJUI</td></tr>")
-                append("<tr><td class='sigbox' colspan='2'>${signatureText(n.ownerSign)}</td><td class='sigbox' colspan='3'>${signatureText(n.salesSign)}</td><td class='sigbox' colspan='3'></td><td class='sigbox' colspan='4'></td></tr>")
-                append("<tr><td class='siglabel' colspan='2'>PEMILIK TOKO</td><td class='siglabel' colspan='3'>SALESMAN</td><td class='siglabel' colspan='2'>SESKO</td><td class='siglabel' colspan='2'>OM</td><td colspan='3'></td></tr>")
-                append("</table>")
-            }
-            append("</div>")
-        }
-        append("</body></html>")
+private fun xmlEscape(value: String): String = value
+    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    .replace("\"", "&quot;").replace("'", "&apos;")
+
+private fun excelColumn(index: Int): String {
+    var n = index + 1
+    var name = ""
+    while (n > 0) {
+        val rem = (n - 1) % 26
+        name = ('A' + rem) + name
+        n = (n - 1) / 26
     }
-    context.contentResolver.openOutputStream(uri)?.use { it.write(html.toByteArray(Charsets.UTF_8)) }
+    return name
+}
+
+private fun addZipText(zip: java.util.zip.ZipOutputStream, path: String, content: String) {
+    zip.putNextEntry(java.util.zip.ZipEntry(path))
+    zip.write(content.toByteArray(Charsets.UTF_8))
+    zip.closeEntry()
+}
+
+fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
+    val headers = listOf("Tanggal", "Status", "Divisi", "Nama Toko", "Alamat", "Desa/Kelurahan",
+        "Kecamatan", "Pembayaran", "Limit Invoice", "Limit Rupiah", "Nama Pemilik", "NIK / No. KTP", "No. HP")
+    val rows = buildList {
+        add(headers)
+        records.forEach { n ->
+            add(listOf(formatNooDate(n.created), n.status, n.division, n.store, n.address, n.village,
+                n.district, n.payment, n.invoiceLimit, "Rp. ${n.rupiahLimit}", n.owner, n.ktp, n.phone))
+        }
+    }
+    val sheet = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<dimension ref="A1:M${rows.size}"/>
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="22"/>
+<cols>
+<col min="1" max="1" width="17" customWidth="1"/>
+<col min="2" max="3" width="15" customWidth="1"/>
+<col min="4" max="4" width="24" customWidth="1"/>
+<col min="5" max="7" width="30" customWidth="1"/>
+<col min="8" max="8" width="14" customWidth="1"/>
+<col min="9" max="10" width="18" customWidth="1"/>
+<col min="11" max="11" width="24" customWidth="1"/>
+<col min="12" max="13" width="19" customWidth="1"/>
+</cols>
+<sheetData>""")
+        rows.forEachIndexed { rowIndex, values ->
+            val rowNumber = rowIndex + 1
+            append("<row r=\"$rowNumber\"")
+            if (rowIndex == 0) append(" ht=\"30\" customHeight=\"1\"")
+            append(">")
+            values.forEachIndexed { colIndex, value ->
+                val ref = "${excelColumn(colIndex)}$rowNumber"
+                val style = if (rowIndex == 0) 1 else 2
+                append("<c r=\"$ref\" t=\"inlineStr\" s=\"$style\"><is><t xml:space=\"preserve\">${xmlEscape(value)}</t></is></c>")
+            }
+            append("</row>")
+        }
+        append("""</sheetData>
+<autoFilter ref="A1:M${rows.size}"/>
+<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+<printOptions horizontalCentered="1"/>
+</worksheet>""")
+    }
+    val styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Arial"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF17365D"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border/><border><left style="thin"><color rgb="FFD5DDE7"/></left><right style="thin"><color rgb="FFD5DDE7"/></right><top style="thin"><color rgb="FFD5DDE7"/></top><bottom style="thin"><color rgb="FFD5DDE7"/></bottom></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>"""
+    val output = context.contentResolver.openOutputStream(uri)
+        ?: throw IllegalStateException("Lokasi file Excel tidak dapat dibuka.")
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        addZipText(zip, "[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>""")
+        addZipText(zip, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>""")
+        addZipText(zip, "xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Rekap NOO" sheetId="1" r:id="rId1"/></sheets></workbook>""")
+        addZipText(zip, "xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>""")
+        addZipText(zip, "xl/styles.xml", styles)
+        addZipText(zip, "xl/worksheets/sheet1.xml", sheet)
+    }
 }
 
 private fun signatureText(data: String): String =
