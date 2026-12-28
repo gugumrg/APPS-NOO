@@ -278,7 +278,7 @@ private fun NooForm(initial: Noo?, onCancel: () -> Unit, onSave: (Noo) -> Unit) 
             }
         }
         if (payment == "Kredit") item { Field("Limit invoice", invoice) { invoice = it } }
-        item { Field("Limit rupiah", rupiah, { rupiah = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } }, prefix = "Rp.") }
+        item { Field("Limit rupiah", rupiah, prefix = "Rp.") { rupiah = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' } } }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
         item { Section("Tanda tangan Sales") }
@@ -328,7 +328,7 @@ private fun Section(text: String) {
 }
 
 @Composable
-private fun Field(label: String, value: String, change: (String) -> Unit, prefix: String? = null) {
+private fun Field(label: String, value: String, prefix: String? = null, change: (String) -> Unit) {
     OutlinedTextField(value, change, label = { Text(label) },
         leadingIcon = if (prefix != null) ({ Text(prefix, fontWeight = FontWeight.SemiBold) }) else null,
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true)
