@@ -1004,7 +1004,7 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
-                Text("$masterCount fingerprint NIK unik aktif di perangkat ini.")
+                Text("$masterCount NIK unik berada di master blacklist.")
                 Text("Master ALL CUST sudah tertanam dan dimuat otomatis di HP ini. Impor manual hanya diperlukan bila ada file pembaruan; data baru akan digabung tanpa menghapus blacklist lama.",
                     color = Color.Gray, fontSize = 12.sp)
                 Button(onClick = importMaster, modifier = Modifier.fillMaxWidth()) {
@@ -1033,6 +1033,8 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
                 Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.", color = Color.Gray, fontSize = 12.sp)
             }
         }
-        Text("NOO SMART • Versi 0.4.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+        Text("Data wilayah offline: 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan.", color = Color.Gray, fontSize = 11.sp)
+        Text("Sumber: Kepmendagri No. 300.2.2-2138 Tahun 2025 • Lisensi MIT.", color = Color.Gray, fontSize = 10.sp)
+        Text("NOO SMART • Versi 0.5.0 • Offline", color = Color.Gray, fontSize = 12.sp)
     }
 }
