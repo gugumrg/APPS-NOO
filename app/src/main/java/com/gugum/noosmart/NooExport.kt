@@ -28,7 +28,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
     val widths = listOf(9,8,2,15,15,15,8,8,8,9,10,10)
     val html = buildString {
         append("<html><head><meta charset='UTF-8'><style>")
-        append("@page{size:A4 portrait;margin:5mm}body{font-family:Arial,sans-serif;margin:0}.sheet{page-break-after:always;display:flex;flex-direction:column;gap:5mm}.sheet:last-child{page-break-after:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0;page-break-inside:avoid}td{border:1px solid #777;padding:1px 2px;font-size:10pt;vertical-align:middle;overflow:hidden} .title{font-size:16pt;font-weight:bold;text-align:center;height:24px;border-top:1px solid #777}.blank{height:17px}.field{height:22px}.label{white-space:nowrap}.colon{text-align:center}.sighead{height:18px;text-align:center;font-size:9pt}.sigbox{height:62px;text-align:center;vertical-align:bottom}.siglabel{height:16px;text-align:center;font-size:7pt}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}</style></head><body>")
+        append("@page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#111}.sheet{page-break-after:always;display:flex;flex-direction:column;gap:7mm}.sheet:last-child{page-break-after:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0;page-break-inside:avoid;border:1.2px solid #222}td{border:1px solid #555;padding:3px 4px;font-size:9pt;vertical-align:middle;overflow-wrap:anywhere}.title{font-size:15pt;font-weight:bold;text-align:center;height:30px;border:1.4px solid #222;letter-spacing:.3px}.blank{height:17px}.field{height:22px}.label{white-space:nowrap;font-weight:600;background:#f2f4f7}.colon{text-align:center}.sighead{height:20px;text-align:center;font-size:8pt;font-weight:bold;background:#f2f4f7}.sigbox{height:58px;text-align:center;vertical-align:bottom}.siglabel{height:18px;text-align:center;font-size:7.5pt;font-weight:bold}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}.docdate{font-size:8pt;text-align:right;color:#333;padding:3px 5px;border:0}</style></head><body>")
         groupNooForPages(records).forEach { group ->
             append("<div class='sheet'>")
             group.forEach { n ->
@@ -36,6 +36,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 widths.forEach { append("<col style='width:$it%'>") }
                 append("</colgroup>")
                 append("<tr><td class='title' colspan='12'>FORM PENGAJUAN CUSTOMER BARU (NOO)</td></tr>")
+                append("<tr><td class='docdate' colspan='12'>Tanggal pengajuan: ${java.text.SimpleDateFormat(\"dd MMMM yyyy\", java.util.Locale(\"id\")).format(java.util.Date(n.created))}</td></tr>")
                 append("<tr class='blank'><td colspan='10'></td><td colspan='2' style='height:30px'></td></tr>")
                 append("<tr><td colspan='10'></td><td colspan='2' style='text-align:center;font-size:7pt'>KODE CUSTOMER</td></tr>")
                 fun row(label:String, value:String, height:Float=22f) {
@@ -83,8 +84,8 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             val top = if (formIndex == 0) 8f else 425f
             val x = FloatArray(col.size) { left + col[it]*scale }
             var y = top
-            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; style=Paint.Style.STROKE; strokeWidth=0.55f }
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; textSize=9f; typeface=Typeface.DEFAULT }
+            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; style=Paint.Style.STROKE; strokeWidth=0.75f }
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.BLACK; textSize=9.2f; typeface=Typeface.DEFAULT }
             val bold = Paint(text).apply { typeface=Typeface.DEFAULT_BOLD }
             fun cell(c1:Int,c2:Int,yy:Float,hh:Float,value:String="",p:Paint=text,center:Boolean=false) {
                 c.drawRect(x[c1],yy,x[c2],yy+hh,line)
@@ -97,11 +98,14 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
                 }
             }
             val titleH=heights[0]
-            cell(0,12,y,titleH,"FORM PENGAJUAN CUSTOMER BARU (NOO)",bold,true)
-            bold.textSize=14f
-            c.drawText("FORM PENGAJUAN CUSTOMER BARU (NOO)",(pageW-bold.measureText("FORM PENGAJUAN CUSTOMER BARU (NOO)"))/2,y+16f,bold)
+            cell(0,12,y,titleH,"",bold,true)
+            bold.textSize=13.5f
+            c.drawText("FORM PENGAJUAN CUSTOMER BARU (NOO)",(pageW-bold.measureText("FORM PENGAJUAN CUSTOMER BARU (NOO)"))/2,y+14.5f,bold)
             bold.textSize=9f
             y+=titleH
+            val datePaint = Paint(text).apply { textSize=7.5f; textAlign=Paint.Align.RIGHT }
+            c.drawText("Tanggal pengajuan: ${java.text.SimpleDateFormat(\"dd MMMM yyyy\", java.util.Locale(\"id\")).format(java.util.Date(n.created))}",right-4f,y+10f,datePaint)
+            y+=12f
             cell(0,10,y,heights[1]); cell(10,12,y,heights[1]+heights[2])
             y+=heights[1]
             cell(10,12,y,heights[2],"KODE CUSTOMER",text,true); y+=heights[2]
@@ -131,6 +135,9 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             cell(0,2,y,16f,"PEMILIK TOKO",text,true); cell(2,5,y,16f,"SALESMAN",text,true)
             cell(5,7,y,16f,"SESKO",text,true); cell(7,9,y,16f,"OM",text,true); cell(9,12,y,16f)
         }
+        val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.DKGRAY; textSize=7f; textAlign=Paint.Align.CENTER }
+        c.drawText("DOKUMEN INTERNAL • FORM PENGAJUAN CUSTOMER BARU",pageW/2f,830f,footer)
+        c.drawText("Halaman ${pageIndex+1}",right,830f,Paint(footer).apply { textAlign=Paint.Align.RIGHT })
         doc.finishPage(page)
     }
     context.contentResolver.openOutputStream(uri)?.use { doc.writeTo(it) }
