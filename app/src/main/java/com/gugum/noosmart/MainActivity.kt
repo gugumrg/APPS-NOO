@@ -343,7 +343,8 @@ private fun formatRupiah(input: String): String {
 private fun Field(label: String, value: String, prefix: String? = null, keyboardType: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
     OutlinedTextField(value, change, label = { Text(label) },
         leadingIcon = if (prefix != null) ({ Text(prefix, fontWeight = FontWeight.SemiBold) }) else null,
-        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true)
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType))
 }
 
 @Composable
