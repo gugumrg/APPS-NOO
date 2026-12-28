@@ -237,7 +237,7 @@ private class NooDb(context: android.content.Context) :
                                     put("code", fields[0].trim())
                                     if (hasParent) {
                                         put("parentCode", fields[1].trim())
-                                        put("name", fields[2].trim())
+                                        put("name", fields[2].trim().removeSurrounding("\"").replace("\"\"", "\""))
                                     } else {
                                         put("name", fields[1].trim())
                                     }
