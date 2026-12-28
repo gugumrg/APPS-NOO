@@ -359,7 +359,7 @@ private fun NooApp(db: NooDb) {
             Box(Modifier.padding(padding)) {
                 when (screen) {
                     Screen.Home -> Home(records) { editing = null; screen = Screen.Form }
-                    Screen.Form -> NooForm(editing, validateNik = { value, id -> db.nikDuplicateReason(value, id) },
+                    Screen.Form -> NooForm(editing, masterCount, validateNik = { value, id -> db.nikDuplicateReason(value, id) },
                         onCancel = { screen = Screen.Records },
                         onSave = { db.save(it); refresh(); editing = null; screen = Screen.Records })
                     Screen.Records -> Records(records.filter {
@@ -473,7 +473,7 @@ private fun SummaryCard(title: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun NooForm(initial: Noo?, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
+private fun NooForm(initial: Noo?, masterCount: Int, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
     
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
@@ -496,6 +496,11 @@ private fun NooForm(initial: Noo?, validateNik: (String, Long) -> String?, onCan
             Text(if (initial == null) "Formulir NOO" else "Edit NOO", fontSize = 25.sp,
                 fontWeight = FontWeight.Bold, color = Ink)
             Text("Isi data outlet. Semua data disimpan di HP ini.", color = Color.Gray, fontSize = 12.sp)
+            Text(
+                if (masterCount > 0) "Master blacklist aktif: $masterCount NIK."
+                else "Peringatan: master blacklist belum diimpor. Duplikasi antar-HP belum dapat diperiksa.",
+                color = if (masterCount > 0) Color(0xFF16804A) else Color(0xFFB42318), fontSize = 11.sp
+            )
         }
         item { Section("Identitas outlet") }
         
