@@ -12,7 +12,39 @@ fun normalizeNik(value: String): String = value.filter { it in '0'..'9' }
 
 fun nikDigest(value: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(normalizeNik(value).toByteArray(Charsets.US_ASCII))
-    return bytes.joinToString("") { "%02x".format(it) }
+    return bytes.take(4).joinToString("") { "%02x".format(it) }
+}
+
+fun loadBundledNikFingerprints(context: Context): List<Long> {
+    val parts = context.assets.list("nik_seed")?.filter { it.endsWith(".b64") }?.sorted().orEmpty()
+    require(parts.size == 5) { "Paket master NIK bawaan tidak lengkap." }
+    val encoded = buildString {
+        parts.forEach { part ->
+            append(context.assets.open("nik_seed/$part").bufferedReader().use { it.readText().trim() })
+        }
+    }
+    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+    val values = ArrayList<Long>(8808)
+    var index = 0
+    var previous = 0L
+    while (index < bytes.size) {
+        var delta = 0L
+        var shift = 0
+        var current: Int
+        do {
+            require(index < bytes.size && shift <= 28) { "Paket master NIK rusak." }
+            current = bytes[index++].toInt() and 0xff
+            delta = delta or ((current and 0x7f).toLong() shl shift)
+            shift += 7
+        } while (current and 0x80 != 0)
+        previous += delta
+        require(previous in 0L..0xffffffffL) { "Fingerprint master NIK tidak valid." }
+        values += previous
+    }
+    require(values.size == 8808 && values.zipWithNext().all { it.first < it.second }) {
+        "Jumlah atau urutan master NIK bawaan tidak valid."
+    }
+    return values
 }
 
 fun readNikValuesFromXlsx(context: Context, uri: Uri): Set<String> {
@@ -57,7 +89,7 @@ fun readNikValuesFromXlsx(context: Context, uri: Uri): Set<String> {
                     else -> value
                 }
                 val normalized = normalizeNik(raw)
-                if (normalized.isNotEmpty()) result += normalized
+                if (normalized.length == 16) result += normalized
             }
         }
         event = parser.next()
