@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
@@ -640,6 +641,75 @@ private fun SummaryCard(title: String, value: String, modifier: Modifier) {
             Text(title, color = Color.Gray, fontSize = 12.sp)
             Text(value, color = Navy, fontWeight = FontWeight.Bold, fontSize = 30.sp)
         }
+    }
+}
+
+@Composable
+private fun RegionPicker(
+    label: String,
+    value: String,
+    options: List<RegionItem>,
+    enabled: Boolean = true,
+    onSelect: (RegionItem) -> Unit
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    var search by remember(showDialog) { mutableStateOf("") }
+    val filtered = remember(options, search) {
+        options.asSequence().filter { it.name.contains(search, ignoreCase = true) }.take(300).toList()
+    }
+    OutlinedButton(
+        onClick = { showDialog = true },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(label, fontSize = 11.sp, color = Color.Gray)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (value.isBlank()) "Pilih $label" else value, color = if (value.isBlank()) Color.Gray else Ink)
+                Icon(Icons.Default.ArrowDropDown, null)
+            }
+        }
+    }
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Pilih $label") },
+            text = {
+                Column(Modifier.heightIn(max = 430.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = search, onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Cari $label…") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true
+                    )
+                    if (filtered.isEmpty()) {
+                        Text("Wilayah tidak ditemukan.", color = Color.Gray)
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(filtered, key = { it.code }) { option ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        onSelect(option)
+                                        showDialog = false
+                                    }.padding(vertical = 11.dp, horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(option.name, color = Ink)
+                                    if (option.name == value) Icon(Icons.Default.Check, null, tint = Blue)
+                                }
+                                Divider()
+                            }
+                        }
+                        if (options.size > 300 && filtered.size == 300) {
+                            Text("Ketik nama lebih spesifik untuk mempersempit daftar.", color = Color.Gray, fontSize = 11.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDialog = false }) { Text("Tutup") } }
+        )
     }
 }
 
