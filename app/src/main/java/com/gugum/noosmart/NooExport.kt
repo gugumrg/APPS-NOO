@@ -24,8 +24,8 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 append("<tr><td class='title' colspan='12'>FORM PENGAJUAN CUSTOMER BARU (NOO)</td></tr>")
                 append("<tr class='blank'><td colspan='10'></td><td colspan='2' style='height:30px'></td></tr>")
                 append("<tr><td colspan='10'></td><td colspan='2' style='text-align:center;font-size:7pt'>KODE CUSTOMER</td></tr>")
-                fun row(label:String, value:String, height:Int=22) {
-                    append("<tr><td class='label' colspan='2' style='height:${height}px'>${htmlEscape(label)}</td><td class='colon'>:</td><td colspan='9'>${htmlEscape(value)}</td></tr>")
+                fun row(label:String, value:String, height:Float=22f) {
+                    append("<tr><td class='label' colspan='2' style='height:${height.toInt()}px'>${htmlEscape(label)}</td><td class='colon'>:</td><td colspan='9'>${htmlEscape(value)}</td></tr>")
                 }
                 row("DIVISI",n.division,18f)
                 row("NAMA TOKO",n.store,18f)
