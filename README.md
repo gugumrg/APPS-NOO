@@ -1,23 +1,20 @@
 # NOO Smart Mobile
 
-Android UI starter for a fully local, offline NOO (New Outlet Opening) application.
+Aplikasi Android NOO offline. Setiap perangkat Sales menyimpan database sendiri di penyimpanan internal HP.
 
-## Current scope
-- Jetpack Compose mobile shell
-- Dashboard with monthly NOO chart layout
-- NOO form screen
-- Local records screen
-- Settings screen
-- Bottom navigation
+## Fitur yang sudah diimplementasikan
+- Form NOO dengan kode customer, divisi, nama toko, alamat, desa, kecamatan, jenis pembayaran, limit invoice, limit rupiah, nama pemilik, KTP/NPWP, dan nomor HP.
+- Simpan, tampilkan, cari, edit, dan hapus data NOO.
+- Database SQLite lokal; data tetap tersimpan setelah aplikasi ditutup.
+- Ringkasan jumlah data total dan bulan berjalan.
+- Tidak memerlukan login, server, Firebase, atau sinkronisasi cloud.
+- GitHub Actions membangun APK debug otomatis setiap ada push ke main.
 
-## Important
-This is the first UI design pass. The displayed chart values are illustrative and are not yet connected to a local database. Form controls and scan/signature actions are visual placeholders until local OCR, Room database, signature pad, and Excel/PDF generation are implemented.
+## Belum tersedia
+OCR KTP offline, dropdown wilayah Indonesia berbasis data lokal, foto KTP/toko, tanda tangan digital, ekspor Excel/PDF sesuai template, dan backup/restore ZIP belum diimplementasikan. Dashboard saat ini menampilkan jumlah data, belum grafik historis. Template `FORM NOO TERBARU.xlsx` belum dimasukkan karena file sumber harus tersedia kembali untuk disalin tanpa mengubah layout.
 
-## Build
-Open the repository in Android Studio with JDK 17 and Android SDK 35, then run the app configuration.
+## Build APK
+Buka repo di Android Studio (JDK 17, Android SDK 35), lalu jalankan `assembleDebug`.
+Atau buka tab **Actions** di GitHub dan unduh artifact **NOO-Smart-Mobile-debug** setelah workflow selesai.
 
-## Offline direction
-The finished app is intended to use Room and local files only. No backend or cloud account is required. OCR models must be available on-device for offline recognition.
-
-## Company template
-Place the supplied FORM NOO TERBARU.xlsx in app/src/main/assets/ in the next implementation step. Keep the original workbook unchanged and write generated NOO files to a separate output location.
+APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`.
