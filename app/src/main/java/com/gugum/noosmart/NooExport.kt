@@ -11,12 +11,25 @@ import android.graphics.pdf.PdfDocument
 
 private fun htmlEscape(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")
 
+private fun groupNooForPages(records: List<Noo>): List<List<Noo>> {
+    val remaining = records.distinctBy { it.id }.toMutableList()
+    val pages = mutableListOf<List<Noo>>()
+    while (remaining.isNotEmpty()) {
+        val first = remaining.removeAt(0)
+        val group = mutableListOf(first)
+        val secondIndex = remaining.indexOfFirst { it.store.trim().equals(first.store.trim(), ignoreCase = true).not() }
+        if (secondIndex >= 0) group += remaining.removeAt(secondIndex)
+        pages += group
+    }
+    return pages
+}
+
 fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
     val widths = listOf(9,8,2,15,15,15,8,8,8,9,10,10)
     val html = buildString {
         append("<html><head><meta charset='UTF-8'><style>")
         append("@page{size:A4 portrait;margin:5mm}body{font-family:Arial,sans-serif;margin:0}.sheet{page-break-after:always;display:flex;flex-direction:column;gap:5mm}.sheet:last-child{page-break-after:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;margin:0;page-break-inside:avoid}td{border:1px solid #777;padding:1px 2px;font-size:10pt;vertical-align:middle;overflow:hidden} .title{font-size:16pt;font-weight:bold;text-align:center;height:24px;border-top:1px solid #777}.blank{height:17px}.field{height:22px}.label{white-space:nowrap}.colon{text-align:center}.sighead{height:18px;text-align:center;font-size:9pt}.sigbox{height:62px;text-align:center;vertical-align:bottom}.siglabel{height:16px;text-align:center;font-size:7pt}.sign{font-family:cursive;font-size:16pt;font-style:italic;color:#111}</style></head><body>")
-        records.chunked(2).forEach { group ->
+        groupNooForPages(records).forEach { group ->
             append("<div class='sheet'>")
             group.forEach { n ->
                 append("<table><colgroup>")
@@ -63,7 +76,7 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
     val col = floatArrayOf(0f,54f,108f,126f,201f,276f,351f,391f,431f,471f,511f,547f,571f)
     val scale = formW / 571f
     val heights = floatArrayOf(20f,14f,14f,18f,18f,24f,14f,18f,18f,18f,18f,18f,18f,18f,16f,48f,16f)
-    records.chunked(2).forEachIndexed { pageIndex, group ->
+    groupNooForPages(records).forEachIndexed { pageIndex, group ->
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595,842,pageIndex+1).create())
         val c = page.canvas
         group.forEachIndexed { formIndex, n ->
