@@ -36,7 +36,7 @@ fun exportNooExcel(context: Context, uri: Uri, records: List<Noo>) {
                 widths.forEach { append("<col style='width:$it%'>") }
                 append("</colgroup>")
                 append("<tr><td class='title' colspan='12'>FORM PENGAJUAN CUSTOMER BARU (NOO)</td></tr>")
-                append("<tr><td class='docdate' colspan='12'>Tanggal pengajuan: ${java.text.SimpleDateFormat(\"dd MMMM yyyy\", java.util.Locale(\"id\")).format(java.util.Date(n.created))}</td></tr>")
+                append("<tr><td class='docdate' colspan='12'>Tanggal pengajuan: ${formatNooDate(n.created)}</td></tr>")
                 append("<tr class='blank'><td colspan='10'></td><td colspan='2' style='height:30px'></td></tr>")
                 append("<tr><td colspan='10'></td><td colspan='2' style='text-align:center;font-size:7pt'>KODE CUSTOMER</td></tr>")
                 fun row(label:String, value:String, height:Float=22f) {
@@ -104,7 +104,7 @@ fun exportNooPdf(context: Context, uri: Uri, records: List<Noo>) {
             bold.textSize=9f
             y+=titleH
             val datePaint = Paint(text).apply { textSize=7.5f; textAlign=Paint.Align.RIGHT }
-            c.drawText("Tanggal pengajuan: ${java.text.SimpleDateFormat(\"dd MMMM yyyy\", java.util.Locale(\"id\")).format(java.util.Date(n.created))}",right-4f,y+10f,datePaint)
+            c.drawText("Tanggal pengajuan: ${formatNooDate(n.created)}",right-4f,y+10f,datePaint)
             y+=12f
             cell(0,10,y,heights[1]); cell(10,12,y,heights[1]+heights[2])
             y+=heights[1]
