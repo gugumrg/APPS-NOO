@@ -1,17 +1,19 @@
 name: Build Android APK
 
 on:
+  # Build main directly. Feature branches are built by pull_request below,
+  # avoiding a duplicate run for every push to a branch with an open PR.
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
-# Use the same branch name for push and pull_request events so one branch
-# cannot queue duplicate APK builds.
+# Keep only one build queued/running per PR branch, but do not cancel an
+# active build merely because another event for the same branch arrives.
 concurrency:
   group: build-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
