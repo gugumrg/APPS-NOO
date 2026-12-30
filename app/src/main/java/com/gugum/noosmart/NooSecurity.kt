@@ -10,8 +10,24 @@ import java.util.zip.ZipInputStream
 
 fun normalizeNik(value: String): String = value.filter { it in '0'..'9' }
 
+/**
+ * Full SHA-256 fingerprint for new imports and server-side duplicate checks.
+ * Never upload the raw NIK to Supabase.
+ */
 fun nikDigest(value: String): String {
-    val bytes = MessageDigest.getInstance("SHA-256").digest(normalizeNik(value).toByteArray(Charsets.US_ASCII))
+    val bytes = MessageDigest.getInstance("SHA-256")
+        .digest(normalizeNik(value).toByteArray(Charsets.US_ASCII))
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Compatibility fingerprint used only by the historical bundled seed.
+ * The original NIK values are not present in that compact seed, so its
+ * 32-bit fingerprints cannot be upgraded or reversed into SHA-256 values.
+ */
+fun legacyNikDigest(value: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256")
+        .digest(normalizeNik(value).toByteArray(Charsets.US_ASCII))
     return bytes.take(4).joinToString("") { "%02x".format(it) }
 }
 
