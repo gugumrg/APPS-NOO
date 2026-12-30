@@ -1,5 +1,6 @@
 package com.gugum.noosmart
 
+import android.Manifest
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -39,6 +40,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 private val Navy = Color(0xFF12345A)
 private val Blue = Color(0xFF246BCE)
@@ -745,7 +747,23 @@ private fun RegionPicker(
 
 @Composable
 private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
-    
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var gpsPoint by remember(initial) { mutableStateOf(
+        if (initial?.latitude != null && initial.longitude != null && initial.gpsAccuracy != null && initial.gpsCaptured != null)
+            GpsPoint(initial.latitude, initial.longitude, initial.gpsAccuracy, initial.gpsCaptured) else null
+    ) }
+    var gpsBusy by remember { mutableStateOf(false) }
+    val gpsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            scope.launch {
+                gpsBusy = true
+                val point = captureFreshGpsPoint(context)
+                gpsPoint = point
+                gpsBusy = false
+            }
+        }
+    }
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
     var address by remember(initial) { mutableStateOf(initial?.address ?: "") }
@@ -824,6 +842,37 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
         }
         item { Field("Limit invoice", invoice, keyboardType = KeyboardType.Number) { invoice = it.filter(Char::isDigit) } }
         item { Field("Limit rupiah", rupiah, prefix = "Rp.", keyboardType = KeyboardType.Number) { rupiah = formatRupiah(it) } }
+        item { Section("Lokasi outlet (GPS wajib)") }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (gpsPoint == null) {
+                        Text("Lokasi belum direkam. Ambil titik GPS sebelum menyimpan pengajuan.", color = Color(0xFFB42318), fontSize = 12.sp)
+                    } else {
+                        Text("Koordinat: %.6f, %.6f".format(Locale.US, gpsPoint!!.latitude, gpsPoint!!.longitude),
+                            color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Akurasi: %.0f meter • %s".format(Locale.US, gpsPoint!!.accuracyMeters,
+                            SimpleDateFormat("dd MMM yyyy HH:mm:ss", Locale("id")).format(Date(gpsPoint!!.capturedAtMillis))),
+                            color = Color.Gray, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            gpsPermissionLauncher.launch(arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ))
+                        },
+                        enabled = !gpsBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (gpsBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.MyLocation, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (gpsBusy) "Mengambil lokasi…" else if (gpsPoint == null) "Ambil titik GPS" else "Ambil ulang titik GPS")
+                    }
+                }
+            }
+        }
         item { Section("Status pengajuan") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -852,13 +901,17 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                         provinceCode.isBlank() || regencyCode.isBlank() || districtCode.isBlank() || villageCode.isBlank() ->
                             "Pilih provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan."
                         normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
+                        gpsPoint == null -> "Lokasi GPS outlet wajib direkam sebelum menyimpan."
+                        gpsPoint!!.accuracyMeters > 100f -> "Akurasi GPS masih lebih dari 100 meter. Ambil ulang lokasi di area terbuka."
+                        System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L -> "Lokasi GPS sudah lebih dari 10 menit. Ambil ulang sebelum menyimpan."
                         else -> validateNik(ktp, initial?.id ?: 0L)
                     }
                     if (validation != null) errorText = validation
                     else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis(), status,
-                        provinceCode, province, regencyCode, regency, districtCode, villageCode))
+                        provinceCode, province, regencyCode, regency, districtCode, villageCode,
+                        gpsPoint!!.latitude, gpsPoint!!.longitude, gpsPoint!!.accuracyMeters, gpsPoint!!.capturedAtMillis))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
                 }
