@@ -65,8 +65,8 @@ data class SyncSummary(
  * Minimal Supabase Auth REST client. The publishable key is configuration, not a
  * secret; user tokens are encrypted with an Android Keystore AES-GCM key.
  *
- * This class intentionally does not upload data yet. Local SQLite remains the
- * source of truth until the sync queue and conflict policy are wired and tested.
+ * SQLite remains the offline source of truth. Pending records are uploaded
+ * idempotently by their stable client UUID; server RLS and triggers enforce roles.
  */
 class SupabaseClient(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("srs_noo_supabase", Context.MODE_PRIVATE)
@@ -217,6 +217,9 @@ class SupabaseClient(context: Context) {
                 }
             }
 
+            require(normalizeNik(item.ktp).length == 16) {
+                "NIK ${item.store} harus berisi 16 digit sebelum sinkronisasi."
+            }
             val payload = JSONObject()
                 .put("client_id", item.clientId)
                 .put("owner_user_id", session.userId)
