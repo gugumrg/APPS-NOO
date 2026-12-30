@@ -77,8 +77,12 @@ suspend fun captureFreshGpsPoint(
             }
             handler.postDelayed(timeout, timeoutMillis)
         } catch (_: SecurityException) {
+            handler.removeCallbacks(timeout)
+            runCatching { manager.removeUpdates(listener) }
             if (continuation.isActive) continuation.resume(null)
         } catch (_: IllegalArgumentException) {
+            handler.removeCallbacks(timeout)
+            runCatching { manager.removeUpdates(listener) }
             if (continuation.isActive) continuation.resume(null)
         }
     }
