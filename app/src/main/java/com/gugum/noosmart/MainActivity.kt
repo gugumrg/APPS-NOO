@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -505,6 +506,7 @@ private enum class Screen { Home, Form, Records, Settings }
 @Composable
 private fun NooApp(db: NooDb) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val supabase = remember(context) { SupabaseClient(context) }
     var exportRows by remember { mutableStateOf<List<Noo>>(emptyList()) }
     var masterCount by remember { mutableIntStateOf(db.blacklistCount()) }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -576,7 +578,7 @@ private fun NooApp(db: NooDb) {
                         { db.history(it) },
                         { exportRows = it; excelLauncher.launch("NOO-Rekap.xlsx") },
                         { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
-                    Screen.Settings -> Settings(masterCount,
+                    Screen.Settings -> Settings(masterCount, supabase,
                         { masterLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
                         { backupLauncher.launch("NOO-SMART-Backup.zip") },
                         { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) })
@@ -1088,9 +1090,103 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
 }
 
 @Composable
-private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: () -> Unit, restoreBackup: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Settings(
+    masterCount: Int,
+    supabase: SupabaseClient,
+    importMaster: () -> Unit,
+    createBackup: () -> Unit,
+    restoreBackup: () -> Unit
+) {
+    val config = supabase.savedConfig()
+    var projectUrl by remember(supabase) { mutableStateOf(config.projectUrl) }
+    var publishableKey by remember(supabase) { mutableStateOf(config.publishableKey) }
+    var email by remember(supabase) { mutableStateOf("") }
+    var password by remember(supabase) { mutableStateOf("") }
+    var session by remember(supabase) { mutableStateOf(supabase.loadSession()) }
+    var loginBusy by remember { mutableStateOf(false) }
+    var authMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(supabase) {
+        session = runCatching { supabase.validSession() }.getOrNull()
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text("Pengaturan", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Akun dan koneksi Supabase", fontWeight = FontWeight.Bold)
+                Text(
+                    "SQLite tetap bekerja offline. Masukkan URL project dan publishable key Supabase untuk mengaktifkan login.",
+                    color = Color.Gray, fontSize = 12.sp
+                )
+                Field("Project URL", projectUrl) { projectUrl = it }
+                Field("Publishable key", publishableKey) { publishableKey = it }
+                if (session == null) {
+                    Field("Email", email, keyboardType = KeyboardType.Email) { email = it }
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                loginBusy = true
+                                authMessage = ""
+                                try {
+                                    session = supabase.signIn(projectUrl, publishableKey, email, password)
+                                    password = ""
+                                    authMessage = "Login berhasil. Role: ${session?.role}."
+                                } catch (error: Exception) {
+                                    authMessage = error.message ?: "Login Supabase gagal."
+                                } finally {
+                                    loginBusy = false
+                                }
+                            }
+                        },
+                        enabled = !loginBusy && projectUrl.isNotBlank() && publishableKey.isNotBlank() &&
+                            email.isNotBlank() && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (loginBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Login, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (loginBusy) "Menghubungkan…" else "Login Supabase")
+                    }
+                } else {
+                    Text("Terhubung: ${session?.email}", fontWeight = FontWeight.SemiBold)
+                    Text("Hak akses: ${session?.role?.uppercase(Locale.US)}", color = Blue, fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                loginBusy = true
+                                runCatching { supabase.signOut() }
+                                session = null
+                                authMessage = "Anda sudah logout."
+                                loginBusy = false
+                            }
+                        },
+                        enabled = !loginBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Logout, null); Spacer(Modifier.width(6.dp)); Text("Logout")
+                    }
+                }
+                if (authMessage.isNotBlank()) Text(authMessage, color = if (session != null) Blue else Color(0xFFB42318), fontSize = 12.sp)
+                Text(
+                    "Sesi login disimpan terenkripsi dengan Android Keystore. Publishable key bukan service_role key. Sinkronisasi data, peta Admin, dan daftar notifikasi belum diaktifkan pada tahap ini.",
+                    color = Color.Gray, fontSize = 11.sp
+                )
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
@@ -1119,8 +1215,8 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Mode penyimpanan", fontWeight = FontWeight.Bold)
-                Text("Database SQLite lokal di penyimpanan internal aplikasi.")
-                Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.", color = Color.Gray, fontSize = 12.sp)
+                Text("SQLite lokal tetap menjadi penyimpanan utama dan tetap dapat dipakai tanpa internet.")
+                Text("Login Supabase tersedia. Sinkronisasi data NOO belum diaktifkan sampai antrean offline dan konflik data selesai diuji.", color = Color.Gray, fontSize = 12.sp)
             }
         }
         Text("Data wilayah offline: 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan.", color = Color.Gray, fontSize = 11.sp)
