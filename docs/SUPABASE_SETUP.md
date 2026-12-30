@@ -17,9 +17,10 @@ This repository keeps SQLite as the offline-first local database. Supabase is th
 1. Open the SRS-NOO project in Supabase.
 2. Open **SQL Editor** and create a new query.
 3. Copy and run `supabase/migrations/001_srs_noo_schema.sql`.
-4. Create an Auth user for the administrator using Supabase Authentication.
-5. Find that user's UUID in Authentication → Users.
-6. In SQL Editor, grant admin role:
+4. Copy and run `supabase/migrations/002_security_notifications_and_blacklist.sql`.
+5. Create an Auth user for the administrator using Supabase Authentication.
+6. Find that user's UUID in Authentication → Users.
+7. In SQL Editor, grant admin role:
    ```sql
    update public.profiles
    set role = 'admin'
@@ -27,6 +28,16 @@ This repository keeps SQLite as the offline-first local database. Supabase is th
    ```
 
 Do not expose a service-role or secret key in the Android app. The publishable key is safe to embed only when RLS policies are correctly configured.
+
+
+## Server-side safeguards in migration 002
+
+- Sales users can only update their own Draft/rejected submissions and cannot set a record to `Disetujui` or `Ditolak` themselves.
+- Every non-Draft submission is checked server-side for coordinates, GPS accuracy no worse than 100 m, and a capture time no older than 10 minutes (with a 1-minute clock-skew allowance).
+- Outlet inserts/updates are audited automatically. Admins are notified when Sales submit an NOO; the owner is notified when an Admin approves or rejects it.
+- `public.nik_blacklist` stores only 64-character lowercase SHA-256 fingerprints. Its table is not readable by mobile clients; a server trigger blocks matching hashes before an outlet is accepted.
+
+**Important:** the new blacklist table starts empty. It must be populated with full SHA-256 fingerprints derived from every NIK in the current ALL CUST master before cross-device blocking against that historical master is complete. Do not upload the spreadsheet or raw NIK values to Supabase. The old compact Android seed contains only 8-character legacy fingerprints and cannot be converted into full SHA-256 values without the original NIK source. When the original workbook is available, generate a file containing only the 64-character hashes and import those hashes into `public.nik_blacklist` through a trusted SQL/admin process.
 
 ## Important integration note
 
