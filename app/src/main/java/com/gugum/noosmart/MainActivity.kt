@@ -5,6 +5,9 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -619,7 +623,7 @@ private fun NooApp(db: NooDb) {
                         { db.history(it) },
                         { exportRows = it; excelLauncher.launch("NOO-Rekap.xlsx") },
                         { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
-                    Screen.Settings -> Settings(masterCount, supabase,
+                    Screen.Settings -> Settings(masterCount, db, supabase,
                         { masterLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
                         { backupLauncher.launch("NOO-SMART-Backup.zip") },
                         { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) })
@@ -1134,6 +1138,7 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
 @Composable
 private fun Settings(
     masterCount: Int,
+    db: NooDb,
     supabase: SupabaseClient,
     importMaster: () -> Unit,
     createBackup: () -> Unit,
@@ -1147,10 +1152,30 @@ private fun Settings(
     var session by remember(supabase) { mutableStateOf(supabase.loadSession()) }
     var loginBusy by remember { mutableStateOf(false) }
     var authMessage by remember { mutableStateOf("") }
+    var syncMessage by remember { mutableStateOf("") }
+    var syncBusy by remember { mutableStateOf(false) }
+    var cloudOutlets by remember { mutableStateOf<List<CloudOutlet>>(emptyList()) }
+    var cloudNotifications by remember { mutableStateOf<List<CloudNotification>>(emptyList()) }
     val scope = rememberCoroutineScope()
+
+    suspend fun refreshCloud() {
+        val snapshot = supabase.refreshCloudSnapshot()
+        cloudOutlets = snapshot.outlets
+        cloudNotifications = snapshot.notifications
+    }
 
     LaunchedEffect(supabase) {
         session = runCatching { supabase.validSession() }.getOrNull()
+    }
+
+    LaunchedEffect(session?.userId) {
+        if (session != null) {
+            runCatching { refreshCloud() }
+                .onFailure { syncMessage = "Belum dapat memuat data cloud: ${it.message}" }
+        } else {
+            cloudOutlets = emptyList()
+            cloudNotifications = emptyList()
+        }
     }
 
     Column(
@@ -1222,15 +1247,135 @@ private fun Settings(
                         Icon(Icons.Default.Logout, null); Spacer(Modifier.width(6.dp)); Text("Logout")
                     }
                 }
+                if (session != null) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                syncBusy = true
+                                syncMessage = ""
+                                try {
+                                    val result = supabase.syncPending(db)
+                                    cloudOutlets = result.outlets
+                                    cloudNotifications = result.notifications
+                                    syncMessage = "Sinkronisasi selesai: ${result.uploaded} data lokal dikirim. Data cloud: ${result.outlets.size} outlet."
+                                } catch (error: Exception) {
+                                    syncMessage = error.message ?: "Sinkronisasi gagal."
+                                } finally {
+                                    syncBusy = false
+                                }
+                            }
+                        },
+                        enabled = !syncBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (syncBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Sync, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (syncBusy) "Menyinkronkan…" else "Sinkronkan data lokal")
+                    }
+                }
                 if (authMessage.isNotBlank()) Text(authMessage, color = if (session != null) Blue else Color(0xFFB42318), fontSize = 12.sp)
+                if (syncMessage.isNotBlank()) Text(syncMessage, color = if (syncMessage.contains("gagal") || syncMessage.contains("Belum")) Color(0xFFB42318) else Blue, fontSize = 12.sp)
                 Text(
-                    "Sesi login disimpan terenkripsi dengan Android Keystore. Publishable key bukan service_role key. Sinkronisasi data, peta Admin, dan daftar notifikasi belum diaktifkan pada tahap ini.",
+                    "Sesi login disimpan terenkripsi dengan Android Keystore. Hanya fingerprint SHA-256 NIK yang dikirim; NIK mentah tetap di HP. SQLite tetap dapat dipakai offline.",
                     color = Color.Gray, fontSize = 11.sp
                 )
             }
         }
+        if (session != null) {
+            if (session?.role == "admin") {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Peta semua outlet", fontWeight = FontWeight.Bold)
+                        Text("Peta memerlukan internet. Titik hanya ditampilkan untuk outlet yang memiliki koordinat GPS.", color = Color.Gray, fontSize = 11.sp)
+                        AdminOutletMap(cloudOutlets)
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (session?.role == "admin") "Verifikasi NOO" else "Status outlet tersinkron", fontWeight = FontWeight.Bold)
+                    if (cloudOutlets.isEmpty()) {
+                        Text("Belum ada data outlet dari server.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudOutlets.forEach { outlet ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(outlet.storeName, fontWeight = FontWeight.SemiBold, color = Ink)
+                                Text("${outlet.ownerName} • ${outlet.regency} • ${outlet.status}", color = Color.Gray, fontSize = 11.sp)
+                                Text(outlet.address, color = Color.Gray, fontSize = 11.sp)
+                                if (session?.role == "admin" && outlet.status == "Diajukan") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    syncBusy = true
+                                                    runCatching {
+                                                        supabase.setOutletDecision(outlet.id, true)
+                                                        refreshCloud()
+                                                    }.onFailure { syncMessage = it.message ?: "Gagal menyetujui NOO." }
+                                                    syncBusy = false
+                                                }
+                                            },
+                                            enabled = !syncBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Setujui") }
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    syncBusy = true
+                                                    runCatching {
+                                                        supabase.setOutletDecision(outlet.id, false, "Data ditolak oleh Admin")
+                                                        refreshCloud()
+                                                    }.onFailure { syncMessage = it.message ?: "Gagal menolak NOO." }
+                                                    syncBusy = false
+                                                }
+                                            },
+                                            enabled = !syncBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Tolak") }
+                                    }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notifikasi", fontWeight = FontWeight.Bold)
+                    if (cloudNotifications.isEmpty()) {
+                        Text("Belum ada notifikasi.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudNotifications.forEach { notice ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(notice.title, fontWeight = if (notice.readAt == null) FontWeight.Bold else FontWeight.Normal)
+                                    Text(notice.body, fontSize = 12.sp, color = Color.Gray)
+                                    Text(notice.createdAt, fontSize = 10.sp, color = Color.Gray)
+                                }
+                                if (notice.readAt == null) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                supabase.markNotificationRead(notice.id)
+                                                refreshCloud()
+                                            }.onFailure { syncMessage = it.message ?: "Gagal memperbarui notifikasi." }
+                                        }
+                                    }) { Text("Tandai dibaca") }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp).verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
                 Text("$masterCount NIK unik berada di master blacklist.")
                 Text("Master ALL CUST sudah tertanam dan dimuat otomatis di HP ini. Impor manual hanya diperlukan bila ada file pembaruan; data baru akan digabung tanpa menghapus blacklist lama.",
@@ -1258,11 +1403,82 @@ private fun Settings(
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Mode penyimpanan", fontWeight = FontWeight.Bold)
                 Text("SQLite lokal tetap menjadi penyimpanan utama dan tetap dapat dipakai tanpa internet.")
-                Text("Login Supabase tersedia. Sinkronisasi data NOO belum diaktifkan sampai antrean offline dan konflik data selesai diuji.", color = Color.Gray, fontSize = 12.sp)
+                Text("Login, sinkronisasi antrean lokal, verifikasi Admin, peta outlet, dan notifikasi database menggunakan Supabase. Data formulir tetap tersimpan lokal saat offline.", color = Color.Gray, fontSize = 12.sp)
             }
         }
         Text("Data wilayah offline: 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan.", color = Color.Gray, fontSize = 11.sp)
         Text("Sumber: Kepmendagri No. 300.2.2-2138 Tahun 2025 • Lisensi MIT.", color = Color.Gray, fontSize = 10.sp)
         Text("NOO SMART • Versi 0.6.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+    }
+}
+
+
+@Composable
+private fun AdminOutletMap(outlets: List<CloudOutlet>) {
+    val html = remember(outlets) {
+        val points = JSONArray()
+        outlets.filter { it.latitude != null && it.longitude != null }.forEach { outlet ->
+            points.put(JSONObject()
+                .put("lat", outlet.latitude)
+                .put("lng", outlet.longitude)
+                .put("store", outlet.storeName)
+                .put("owner", outlet.ownerName)
+                .put("status", outlet.status)
+                .put("address", outlet.address))
+        }
+        val data = points.toString()
+        """
+        <!doctype html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+          <style>html,body,#map{height:100%;margin:0;padding:0} .leaflet-popup-content{font:14px Arial,sans-serif}</style>
+        </head>
+        <body>
+          <div id="map"></div>
+          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+          <script>
+            const points = $data;
+            const map = L.map('map').setView([-2.2,117.3],5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+              maxZoom:19, attribution:'&copy; OpenStreetMap contributors'
+            }).addTo(map);
+            const bounds=[];
+            points.forEach(p=>{
+              const marker=L.marker([p.lat,p.lng]).addTo(map);
+              const box=document.createElement('div');
+              const name=document.createElement('strong'); name.textContent=p.store; box.appendChild(name);
+              const owner=document.createElement('div'); owner.textContent=p.owner; box.appendChild(owner);
+              const status=document.createElement('div'); status.textContent=p.status; box.appendChild(status);
+              const address=document.createElement('div'); address.textContent=p.address; box.appendChild(address);
+              marker.bindPopup(box); bounds.push([p.lat,p.lng]);
+            });
+            if(bounds.length) map.fitBounds(bounds,{padding:[20,20],maxZoom:13});
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+    if (outlets.none { it.latitude != null && it.longitude != null }) {
+        Text("Belum ada titik koordinat untuk ditampilkan.", color = Color.Gray, fontSize = 12.sp)
+    } else {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().height(320.dp),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    webViewClient = WebViewClient()
+                    loadDataWithBaseURL("https://unpkg.com/", html, "text/html", "UTF-8", null)
+                }
+            },
+            update = { view ->
+                view.loadDataWithBaseURL("https://unpkg.com/", html, "text/html", "UTF-8", null)
+            }
+        )
     }
 }
