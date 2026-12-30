@@ -1,18 +1,16 @@
 name: Build Android APK
 
 on:
-  # Build main directly. Feature branches are built by pull_request below,
-  # avoiding a duplicate run for every push to a branch with an open PR.
+  # Feature branches are built by their pull request. Avoid a second build
+  # for the same commit on push.
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
-# Keep only one build queued/running per PR branch, but do not cancel an
-# active build merely because another event for the same branch arrives.
 concurrency:
-  group: build-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: noo-android-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -20,26 +18,38 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Verify and build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - name: Check out source
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Verify Gradle configuration
+        run: gradle --no-daemon projects
+
       - name: Build debug APK
-        run: gradle :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK output
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -47,4 +57,4 @@ jobs:
           name: NOO-Smart-Mobile-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
