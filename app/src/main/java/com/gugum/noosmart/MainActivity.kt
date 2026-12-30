@@ -58,12 +58,15 @@ data class Noo(
     val regencyCode: String = "", val regency: String = "",
     val districtCode: String = "", val villageCode: String = "",
     val latitude: Double? = null, val longitude: Double? = null,
-    val gpsAccuracy: Float? = null, val gpsCaptured: Long? = null
+    val gpsAccuracy: Float? = null, val gpsCaptured: Long? = null,
+    val clientId: String = java.util.UUID.randomUUID().toString(),
+    val ownerUserId: String = "",
+    val syncPending: Boolean = true
 )
 data class RegionItem(val code: String, val name: String)
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 6) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
@@ -73,7 +76,9 @@ private class NooDb(context: android.content.Context) :
             provinceCode TEXT NOT NULL DEFAULT '', province TEXT NOT NULL DEFAULT '',
             regencyCode TEXT NOT NULL DEFAULT '', regency TEXT NOT NULL DEFAULT '',
             districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '',
-            latitude REAL, longitude REAL, gpsAccuracy REAL, gpsCaptured INTEGER)""")
+            latitude REAL, longitude REAL, gpsAccuracy REAL, gpsCaptured INTEGER,
+            clientId TEXT NOT NULL DEFAULT '', ownerUserId TEXT NOT NULL DEFAULT '',
+            syncPending INTEGER NOT NULL DEFAULT 1)""")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
@@ -112,6 +117,20 @@ private class NooDb(context: android.content.Context) :
             db.execSQL("ALTER TABLE noo ADD COLUMN longitude REAL")
             db.execSQL("ALTER TABLE noo ADD COLUMN gpsAccuracy REAL")
             db.execSQL("ALTER TABLE noo ADD COLUMN gpsCaptured INTEGER")
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN clientId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN ownerUserId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN syncPending INTEGER NOT NULL DEFAULT 1")
+            db.rawQuery("SELECT id FROM noo WHERE clientId='' OR clientId IS NULL", null).use { c ->
+                while (c.moveToNext()) {
+                    val rowId = c.getLong(0)
+                    db.update("noo", ContentValues().apply {
+                        put("clientId", java.util.UUID.randomUUID().toString())
+                    }, "id=?", arrayOf(rowId.toString()))
+                }
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_client_id ON noo(clientId) WHERE clientId <> ''")
         }
     }
 
@@ -157,7 +176,10 @@ private class NooDb(context: android.content.Context) :
             latitude = if (it.isNull(it.getColumnIndexOrThrow("latitude"))) null else it.getDouble(it.getColumnIndexOrThrow("latitude")),
             longitude = if (it.isNull(it.getColumnIndexOrThrow("longitude"))) null else it.getDouble(it.getColumnIndexOrThrow("longitude")),
             gpsAccuracy = if (it.isNull(it.getColumnIndexOrThrow("gpsAccuracy"))) null else it.getFloat(it.getColumnIndexOrThrow("gpsAccuracy")),
-            gpsCaptured = if (it.isNull(it.getColumnIndexOrThrow("gpsCaptured"))) null else it.getLong(it.getColumnIndexOrThrow("gpsCaptured"))
+            gpsCaptured = if (it.isNull(it.getColumnIndexOrThrow("gpsCaptured"))) null else it.getLong(it.getColumnIndexOrThrow("gpsCaptured")),
+            clientId = it.getString(it.getColumnIndexOrThrow("clientId")).orEmpty().ifBlank { java.util.UUID.randomUUID().toString() },
+            ownerUserId = it.getString(it.getColumnIndexOrThrow("ownerUserId")).orEmpty(),
+            syncPending = it.getInt(it.getColumnIndexOrThrow("syncPending")) != 0
         ) }
         return result
     }
@@ -182,6 +204,9 @@ private class NooDb(context: android.content.Context) :
             if (n.longitude != null) put("longitude", n.longitude) else putNull("longitude")
             if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy) else putNull("gpsAccuracy")
             if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured) else putNull("gpsCaptured")
+            put("clientId", n.clientId.ifBlank { java.util.UUID.randomUUID().toString() })
+            put("ownerUserId", n.ownerUserId)
+            put("syncPending", 1)
         }
         val id = if (n.id == 0L) database.insert("noo", null, values) else {
             database.update("noo", values, "id=?", arrayOf(n.id.toString()))
@@ -194,6 +219,15 @@ private class NooDb(context: android.content.Context) :
             addAudit(id, action, detail)
         }
         return id
+    }
+
+    fun pendingForSync(): List<Noo> = all().filter { it.syncPending }
+
+    fun markSynced(clientId: String, ownerUserId: String) {
+        writableDatabase.update("noo", ContentValues().apply {
+            put("ownerUserId", ownerUserId)
+            put("syncPending", 0)
+        }, "clientId=?", arrayOf(clientId))
     }
 
     fun delete(id: Long) {
@@ -375,6 +409,9 @@ private class NooDb(context: android.content.Context) :
                 if (n.longitude != null) put("longitude", n.longitude)
                 if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy)
                 if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured)
+                put("clientId", n.clientId)
+                put("ownerUserId", n.ownerUserId)
+                put("syncPending", n.syncPending)
             })
         }
         val hashes = JSONArray()
@@ -418,6 +455,9 @@ private class NooDb(context: android.content.Context) :
                     if (r.has("longitude")) put("longitude", r.getDouble("longitude"))
                     if (r.has("gpsAccuracy")) put("gpsAccuracy", r.getDouble("gpsAccuracy"))
                     if (r.has("gpsCaptured")) put("gpsCaptured", r.getLong("gpsCaptured"))
+                    put("clientId", r.optString("clientId").ifBlank { java.util.UUID.randomUUID().toString() })
+                    put("ownerUserId", r.optString("ownerUserId"))
+                    put("syncPending", 1)
                 })
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
