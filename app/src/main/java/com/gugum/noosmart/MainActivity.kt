@@ -206,8 +206,12 @@ private class NooDb(context: android.content.Context) :
         if (excludingId > 0L && all().any { it.id == excludingId && normalizeNik(it.ktp) == normalized }) {
             return null
         }
-        val hash = nikDigest(normalized)
-        readableDatabase.rawQuery("SELECT 1 FROM nik_blacklist WHERE hash=? LIMIT 1", arrayOf(hash)).use {
+        val fullHash = nikDigest(normalized)
+        val legacyHash = legacyNikDigest(normalized)
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM nik_blacklist WHERE hash=? OR hash=? LIMIT 1",
+            arrayOf(fullHash, legacyHash)
+        ).use {
             if (it.moveToFirst()) return "NIK sudah tercatat dalam master blacklist ALL CUST."
         }
         if (all().any { it.id != excludingId && normalizeNik(it.ktp) == normalized }) {
