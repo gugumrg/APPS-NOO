@@ -65,7 +65,7 @@ data class Noo(
 )
 data class RegionItem(val code: String, val name: String)
 
-private class NooDb(context: android.content.Context) :
+internal class NooDb(context: android.content.Context) :
     SQLiteOpenHelper(context, "noo_local.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
