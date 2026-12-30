@@ -10,6 +10,12 @@ create table if not exists public.nik_blacklist (
 alter table public.nik_blacklist enable row level security;
 revoke all on table public.nik_blacklist from anon, authenticated;
 
+-- Admins may also create an outlet under their own account.
+drop policy if exists "admin create own outlet" on public.outlets;
+create policy "admin create own outlet" on public.outlets
+for insert to authenticated
+with check (public.is_admin() and owner_user_id = auth.uid() and status in ('Draft', 'Diajukan'));
+
 -- Sales may edit their own Draft or rejected records, but may not set a rejected
 -- or approved status themselves. Only an Admin can approve/reject.
 drop policy if exists "sales update own unverified outlet" on public.outlets;
