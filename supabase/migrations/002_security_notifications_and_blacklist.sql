@@ -55,6 +55,11 @@ begin
         raise exception 'Only an Admin can change verification fields'
           using errcode = '42501';
       end if;
+      if old.status = 'Ditolak' and new.status in ('Draft', 'Diajukan') then
+        new.verified_at := null;
+        new.verified_by := null;
+        new.rejection_note := null;
+      end if;
     else
       new.verified_at := null;
       new.verified_by := null;
