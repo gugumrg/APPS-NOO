@@ -55,10 +55,20 @@ data class CloudNotification(
     val readAt: String?
 )
 
+data class CloudAuditLog(
+    val id: Long,
+    val outletId: String,
+    val actorUserId: String,
+    val action: String,
+    val detail: String,
+    val createdAt: String
+)
+
 data class SyncSummary(
     val uploaded: Int,
     val outlets: List<CloudOutlet>,
-    val notifications: List<CloudNotification>
+    val notifications: List<CloudNotification>,
+    val auditLogs: List<CloudAuditLog>
 )
 
 /**
@@ -264,14 +274,15 @@ class SupabaseClient(context: Context) {
         SyncSummary(
             uploaded = uploaded,
             outlets = fetchOutlets(config, session),
-            notifications = fetchNotifications(config, session)
+            notifications = fetchNotifications(config, session),
+            auditLogs = fetchAuditLogs(config, session)
         )
     }
 
     suspend fun refreshCloudSnapshot(): SyncSummary = withContext(Dispatchers.IO) {
         val session = freshSession()
         val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
-        SyncSummary(0, fetchOutlets(config, session), fetchNotifications(config, session))
+        SyncSummary(0, fetchOutlets(config, session), fetchNotifications(config, session), fetchAuditLogs(config, session))
     }
 
     suspend fun setOutletDecision(outletId: String, approved: Boolean, rejectionNote: String = "") =
@@ -361,6 +372,34 @@ class SupabaseClient(context: Context) {
                 ))
             }
         }
+    }
+
+    private fun fetchAuditLogs(config: SupabaseConfig, session: SupabaseSession): List<CloudAuditLog> {
+        val result = mutableListOf<CloudAuditLog>()
+        var start = 0
+        while (true) {
+            val rows = request(
+                config = config,
+                path = "/rest/v1/audit_logs?select=id,outlet_id,actor_user_id,action,detail,created_at&order=created_at.desc",
+                method = "GET",
+                accessToken = session.accessToken,
+                headers = mapOf("Range" to "$start-${start + 499}", "Range-Unit" to "items")
+            ).optJSONArray("rows") ?: org.json.JSONArray()
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                result += CloudAuditLog(
+                    id = row.optLong("id"),
+                    outletId = row.optString("outlet_id"),
+                    actorUserId = row.optString("actor_user_id"),
+                    action = row.optString("action"),
+                    detail = row.optString("detail"),
+                    createdAt = row.optString("created_at")
+                )
+            }
+            if (rows.length() < 500) break
+            start += 500
+        }
+        return result
     }
 
     private fun saveSession(session: SupabaseSession) {
