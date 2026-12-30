@@ -427,7 +427,7 @@ class SupabaseClient(context: Context) {
                 parsed.userInfo == null &&
                 parsed.query == null &&
                 parsed.ref == null &&
-                parsed.path.isNullOrEmpty().or(parsed.path == "/")
+                (parsed.path.isEmpty() || parsed.path == "/")
         ) {
             "Gunakan URL HTTPS project Supabase resmi (*.supabase.co) tanpa port atau parameter tambahan."
         }
