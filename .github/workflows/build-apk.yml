@@ -1,12 +1,11 @@
 name: Build Android APK
 
 on:
-  # Feature branches are built by their pull request. Avoid a second build
-  # for the same commit on push.
+  # Build production and feature branches directly from their commits.
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    branches:
+      - main
+      - 'feature/**'
   workflow_dispatch:
 
 
