@@ -421,8 +421,12 @@ private class NooDb(context: android.content.Context) :
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
             for (i in 0 until hashes.length()) {
+                val hash = hashes.getString(i).lowercase(Locale.US)
+                require(hash.matches(Regex("(?:[0-9a-f]{8}|[0-9a-f]{64})"))) {
+                    "Fingerprint blacklist pada backup tidak valid."
+                }
                 database.insertWithOnConflict("nik_blacklist", null,
-                    ContentValues().apply { put("hash", hashes.getString(i).take(8)) }, SQLiteDatabase.CONFLICT_IGNORE)
+                    ContentValues().apply { put("hash", hash) }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             val logs = data.optJSONArray("history") ?: JSONArray()
             for (i in 0 until logs.length()) {
@@ -907,7 +911,9 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                         normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
                         gpsPoint == null -> "Lokasi GPS outlet wajib direkam sebelum menyimpan."
                         gpsPoint!!.accuracyMeters > 100f -> "Akurasi GPS masih lebih dari 100 meter. Ambil ulang lokasi di area terbuka."
-                        System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L -> "Lokasi GPS sudah lebih dari 10 menit. Ambil ulang sebelum menyimpan."
+                        gpsPoint!!.capturedAtMillis > System.currentTimeMillis() ||
+                            System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L ->
+                            "Waktu rekaman GPS tidak valid atau sudah lebih dari 10 menit. Ambil ulang sebelum menyimpan."
                         else -> validateNik(ktp, initial?.id ?: 0L)
                     }
                     if (validation != null) errorText = validation
