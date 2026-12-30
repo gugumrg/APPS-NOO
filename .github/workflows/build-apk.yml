@@ -42,7 +42,7 @@ jobs:
         run: gradle --no-daemon projects
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify APK output
         run: test -s app/build/outputs/apk/debug/app-debug.apk
