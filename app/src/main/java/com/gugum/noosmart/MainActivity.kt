@@ -236,6 +236,27 @@ internal class NooDb(context: android.content.Context) :
         }, "clientId=?", arrayOf(clientId))
     }
 
+    fun applyCloudStatuses(outlets: List<CloudOutlet>) {
+        val database = writableDatabase
+        outlets.forEach { outlet ->
+            val previous = database.rawQuery(
+                "SELECT id,status FROM noo WHERE clientId=?",
+                arrayOf(outlet.clientId)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getString(1) else null
+            } ?: return@forEach
+
+            if (previous.second != outlet.status) {
+                database.update("noo", ContentValues().apply {
+                    put("status", outlet.status)
+                    put("ownerUserId", outlet.ownerUserId)
+                    put("syncPending", 0)
+                }, "id=?", arrayOf(previous.first.toString()))
+                addAudit(previous.first, "Status cloud diperbarui", "Status: ${previous.second} → ${outlet.status}")
+            }
+        }
+    }
+
     fun delete(id: Long) {
         addAudit(id, "NOO dihapus", "Data formulir dihapus dari perangkat")
         writableDatabase.delete("noo", "id=?", arrayOf(id.toString()))
@@ -1096,11 +1117,15 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
                                 TextButton(onClick = { historyItem = item }) {
                                     Icon(Icons.Default.History, null); Text("Riwayat")
                                 }
-                                TextButton(onClick = { edit(item) }) {
-                                    Icon(Icons.Default.Edit, null); Text("Edit")
+                                if (item.syncPending || item.status == "Draft" || item.status == "Ditolak") {
+                                    TextButton(onClick = { edit(item) }) {
+                                        Icon(Icons.Default.Edit, null); Text("Edit")
+                                    }
                                 }
-                                TextButton(onClick = { deleteItem = item }) {
-                                    Icon(Icons.Default.Delete, null, tint = Color.Red); Text("Hapus", color = Color.Red)
+                                if (item.syncPending) {
+                                    TextButton(onClick = { deleteItem = item }) {
+                                        Icon(Icons.Default.Delete, null, tint = Color.Red); Text("Hapus", color = Color.Red)
+                                    }
                                 }
                             }
                         }
@@ -1161,6 +1186,7 @@ private fun Settings(
 
     suspend fun refreshCloud() {
         val snapshot = supabase.refreshCloudSnapshot()
+        db.applyCloudStatuses(snapshot.outlets)
         cloudOutlets = snapshot.outlets
         cloudNotifications = snapshot.notifications
     }
