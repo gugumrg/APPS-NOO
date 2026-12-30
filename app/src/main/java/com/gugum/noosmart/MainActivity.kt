@@ -127,13 +127,14 @@ internal class NooDb(context: android.content.Context) :
             db.execSQL("ALTER TABLE noo ADD COLUMN clientId TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE noo ADD COLUMN ownerUserId TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE noo ADD COLUMN syncPending INTEGER NOT NULL DEFAULT 1")
+            val rowsNeedingIds = mutableListOf<Long>()
             db.rawQuery("SELECT id FROM noo WHERE clientId='' OR clientId IS NULL", null).use { c ->
-                while (c.moveToNext()) {
-                    val rowId = c.getLong(0)
-                    db.update("noo", ContentValues().apply {
-                        put("clientId", java.util.UUID.randomUUID().toString())
-                    }, "id=?", arrayOf(rowId.toString()))
-                }
+                while (c.moveToNext()) rowsNeedingIds += c.getLong(0)
+            }
+            rowsNeedingIds.forEach { rowId ->
+                db.update("noo", ContentValues().apply {
+                    put("clientId", java.util.UUID.randomUUID().toString())
+                }, "id=?", arrayOf(rowId.toString()))
             }
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_client_id ON noo(clientId) WHERE clientId <> ''")
         }
