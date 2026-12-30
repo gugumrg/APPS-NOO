@@ -1183,6 +1183,7 @@ private fun Settings(
     var syncBusy by remember { mutableStateOf(false) }
     var cloudOutlets by remember { mutableStateOf<List<CloudOutlet>>(emptyList()) }
     var cloudNotifications by remember { mutableStateOf<List<CloudNotification>>(emptyList()) }
+    var cloudAuditLogs by remember { mutableStateOf<List<CloudAuditLog>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
     suspend fun refreshCloud() {
@@ -1190,6 +1191,7 @@ private fun Settings(
         db.applyCloudStatuses(snapshot.outlets)
         cloudOutlets = snapshot.outlets
         cloudNotifications = snapshot.notifications
+        cloudAuditLogs = snapshot.auditLogs
     }
 
     LaunchedEffect(supabase) {
@@ -1203,6 +1205,7 @@ private fun Settings(
         } else {
             cloudOutlets = emptyList()
             cloudNotifications = emptyList()
+            cloudAuditLogs = emptyList()
         }
     }
 
@@ -1285,6 +1288,7 @@ private fun Settings(
                                     val result = supabase.syncPending(db)
                                     cloudOutlets = result.outlets
                                     cloudNotifications = result.notifications
+                                    cloudAuditLogs = result.auditLogs
                                     syncMessage = "Sinkronisasi selesai: ${result.uploaded} data lokal dikirim. Data cloud: ${result.outlets.size} outlet."
                                 } catch (error: Exception) {
                                     syncMessage = error.message ?: "Sinkronisasi gagal."
@@ -1363,6 +1367,23 @@ private fun Settings(
                                         ) { Text("Tolak") }
                                     }
                                 }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Riwayat audit cloud", fontWeight = FontWeight.Bold)
+                    if (cloudAuditLogs.isEmpty()) {
+                        Text("Belum ada aktivitas tersimpan di server.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudAuditLogs.take(100).forEach { log ->
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(log.action, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(log.detail, color = Color.Gray, fontSize = 11.sp)
+                                Text(log.createdAt, color = Color.Gray, fontSize = 10.sp)
                             }
                             Divider()
                         }
