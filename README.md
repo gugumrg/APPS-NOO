@@ -28,4 +28,4 @@ Branch `feature/supabase-hybrid-foundation` menambahkan:
 - Helper pengambilan satu kali GPS pada `GpsCapture.kt`, dengan koordinat, akurasi, dan timestamp.
 - Deklarasi izin lokasi Android. Izin tetap harus diminta saat runtime sebelum helper dipanggil.
 
-Tidak ada fitur foto toko atau upload gambar. Helper GPS saat ini merupakan fondasi teknis dan belum dipanggil oleh formulir; penyimpanan koordinat ke SQLite, validasi wajib saat submit, serta UI peta perlu diselesaikan pada tahap integrasi berikutnya. Supabase migration juga harus dijalankan manual sebelum backend digunakan.
+Tidak ada fitur foto toko atau upload gambar. Formulir NOO kini meminta izin lokasi saat runtime, mengambil titik GPS, menampilkan koordinat/akurasi/waktu, dan menolak penyimpanan bila titik belum tersedia, akurasi lebih dari 100 meter, atau hasil capture lebih lama dari 10 menit. Koordinat, akurasi, dan timestamp disimpan di SQLite serta disertakan dalam backup lokal.
