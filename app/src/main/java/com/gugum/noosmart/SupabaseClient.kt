@@ -335,7 +335,7 @@ class SupabaseClient(context: Context) {
     private fun fetchNotifications(config: SupabaseConfig, session: SupabaseSession): List<CloudNotification> {
         val rows = request(
             config = config,
-            path = "/rest/v1/notifications?select=id,outlet_id,title,body,created_at,read_at&order=created_at.desc&limit=50",
+            path = "/rest/v1/notifications?user_id=eq.${URLEncoder.encode(session.userId, Charsets.UTF_8.name())}&select=id,outlet_id,title,body,created_at,read_at&order=created_at.desc&limit=50",
             method = "GET",
             accessToken = session.accessToken
         ).optJSONArray("rows") ?: org.json.JSONArray()
