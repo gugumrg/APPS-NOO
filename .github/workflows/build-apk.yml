@@ -1,11 +1,7 @@
 name: Build Android APK
 
 on:
-  # Build production and feature branches directly from their commits.
-  push:
-    branches:
-      - main
-      - 'feature/**'
+  # Manual trigger during integration work; push triggers are re-enabled after verification.
   workflow_dispatch:
 
 
