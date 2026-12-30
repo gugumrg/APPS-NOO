@@ -30,6 +30,37 @@ data class SupabaseConfig(
     val publishableKey: String
 )
 
+data class CloudOutlet(
+    val id: String,
+    val clientId: String,
+    val ownerUserId: String,
+    val storeName: String,
+    val ownerName: String,
+    val address: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val status: String,
+    val province: String,
+    val regency: String,
+    val district: String,
+    val village: String
+)
+
+data class CloudNotification(
+    val id: Long,
+    val outletId: String?,
+    val title: String,
+    val body: String,
+    val createdAt: String,
+    val readAt: String?
+)
+
+data class SyncSummary(
+    val uploaded: Int,
+    val outlets: List<CloudOutlet>,
+    val notifications: List<CloudNotification>
+)
+
 /**
  * Minimal Supabase Auth REST client. The publishable key is configuration, not a
  * secret; user tokens are encrypted with an Android Keystore AES-GCM key.
@@ -135,7 +166,7 @@ class SupabaseClient(context: Context) {
     suspend fun validSession(): SupabaseSession? {
         val session = loadSession() ?: return null
         return if (session.expiresAtMillis <= System.currentTimeMillis() + 60_000L) {
-            runCatching { refreshSession(session) }.getOrNull()
+            runCatching { refreshSession(session) }.getOrElse { session }
         } else session
     }
 
@@ -153,6 +184,167 @@ class SupabaseClient(context: Context) {
             }
         }
         prefs.edit().remove(KEY_SESSION).apply()
+    }
+
+    suspend fun syncPending(db: NooDb): SyncSummary = withContext(Dispatchers.IO) {
+        val session = validSession() ?: throw IllegalStateException("Login Supabase diperlukan sebelum sinkronisasi.")
+        val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
+        var uploaded = 0
+
+        db.pendingForSync().forEach { item ->
+            if (item.ownerUserId.isNotBlank() && item.ownerUserId != session.userId) {
+                throw IllegalStateException(
+                    "Data lokal ${item.store} terikat ke akun lain. Logout dari akun lama atau ekspor backup sebelum mengganti akun."
+                )
+            }
+            if (item.status != "Draft" && item.status != "Diajukan") {
+                throw IllegalStateException("Status ${item.status} pada ${item.store} hanya dapat diubah oleh Admin.")
+            }
+            if (item.status == "Diajukan") {
+                val captured = item.gpsCaptured ?: throw IllegalStateException("Lokasi GPS ${item.store} belum direkam.")
+                val age = System.currentTimeMillis() - captured
+                if (item.latitude == null || item.longitude == null ||
+                    item.gpsAccuracy == null || item.gpsAccuracy < 0f || item.gpsAccuracy > 100f ||
+                    age < 0L || age > 10 * 60 * 1000L) {
+                    throw IllegalStateException("Lokasi GPS ${item.store} tidak valid atau sudah kedaluwarsa.")
+                }
+            }
+
+            val payload = JSONObject()
+                .put("client_id", item.clientId)
+                .put("owner_user_id", session.userId)
+                .put("division", item.division)
+                .put("store_name", item.store)
+                .put("address", item.address)
+                .put("village", item.village)
+                .put("district", item.district)
+                .put("province_code", item.provinceCode)
+                .put("province", item.province)
+                .put("regency_code", item.regencyCode)
+                .put("regency", item.regency)
+                .put("district_code", item.districtCode)
+                .put("village_code", item.villageCode)
+                .put("payment", item.payment)
+                .put("invoice_limit", item.invoiceLimit)
+                .put("rupiah_limit", item.rupiahLimit)
+                .put("owner_name", item.owner)
+                .put("nik_hash", nikDigest(item.ktp))
+                .put("phone", item.phone)
+                .put("status", item.status)
+            if (item.latitude != null) payload.put("latitude", item.latitude) else payload.put("latitude", JSONObject.NULL)
+            if (item.longitude != null) payload.put("longitude", item.longitude) else payload.put("longitude", JSONObject.NULL)
+            if (item.gpsAccuracy != null) payload.put("gps_accuracy_m", item.gpsAccuracy) else payload.put("gps_accuracy_m", JSONObject.NULL)
+            if (item.gpsCaptured != null) {
+                payload.put("gps_captured_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(item.gpsCaptured)))
+            } else payload.put("gps_captured_at", JSONObject.NULL)
+
+            request(
+                config = config,
+                path = "/rest/v1/outlets?on_conflict=owner_user_id,client_id",
+                method = "POST",
+                accessToken = session.accessToken,
+                body = payload,
+                headers = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+            )
+            db.markSynced(item.clientId, session.userId)
+            uploaded++
+        }
+
+        SyncSummary(
+            uploaded = uploaded,
+            outlets = fetchOutlets(config, session),
+            notifications = fetchNotifications(config, session)
+        )
+    }
+
+    suspend fun refreshCloudSnapshot(): SyncSummary = withContext(Dispatchers.IO) {
+        val session = validSession() ?: throw IllegalStateException("Login Supabase diperlukan.")
+        val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
+        SyncSummary(0, fetchOutlets(config, session), fetchNotifications(config, session))
+    }
+
+    suspend fun setOutletDecision(outletId: String, approved: Boolean, rejectionNote: String = "") =
+        withContext(Dispatchers.IO) {
+            val session = validSession() ?: throw IllegalStateException("Login Admin diperlukan.")
+            require(session.role == "admin") { "Hanya Admin yang dapat memverifikasi NOO." }
+            val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
+            val encoded = URLEncoder.encode(outletId, Charsets.UTF_8.name())
+            val patch = JSONObject().put("status", if (approved) "Disetujui" else "Ditolak")
+            if (!approved) patch.put("rejection_note", rejectionNote.ifBlank { "Ditolak oleh Admin" })
+            request(
+                config = config,
+                path = "/rest/v1/outlets?id=eq.$encoded",
+                method = "PATCH",
+                accessToken = session.accessToken,
+                body = patch,
+                headers = mapOf("Prefer" to "return=minimal")
+            )
+        }
+
+    suspend fun markNotificationRead(notificationId: Long) = withContext(Dispatchers.IO) {
+        val session = validSession() ?: throw IllegalStateException("Login diperlukan.")
+        val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
+        request(
+            config = config,
+            path = "/rest/v1/notifications?id=eq.$notificationId",
+            method = "PATCH",
+            accessToken = session.accessToken,
+            body = JSONObject().put("read_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())),
+            headers = mapOf("Prefer" to "return=minimal")
+        )
+    }
+
+    private fun fetchOutlets(config: SupabaseConfig, session: SupabaseSession): List<CloudOutlet> {
+        val rows = request(
+            config = config,
+            path = "/rest/v1/outlets?select=id,client_id,owner_user_id,store_name,owner_name,address,latitude,longitude,status,province,regency,district,village&order=created_at.desc&limit=1000",
+            method = "GET",
+            accessToken = session.accessToken
+        ).optJSONArray("rows") ?: org.json.JSONArray()
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(CloudOutlet(
+                    id = row.optString("id"),
+                    clientId = row.optString("client_id"),
+                    ownerUserId = row.optString("owner_user_id"),
+                    storeName = row.optString("store_name"),
+                    ownerName = row.optString("owner_name"),
+                    address = row.optString("address"),
+                    latitude = if (row.isNull("latitude")) null else row.optDouble("latitude"),
+                    longitude = if (row.isNull("longitude")) null else row.optDouble("longitude"),
+                    status = row.optString("status"),
+                    province = row.optString("province"),
+                    regency = row.optString("regency"),
+                    district = row.optString("district"),
+                    village = row.optString("village")
+                ))
+            }
+        }
+    }
+
+    private fun fetchNotifications(config: SupabaseConfig, session: SupabaseSession): List<CloudNotification> {
+        val rows = request(
+            config = config,
+            path = "/rest/v1/notifications?select=id,outlet_id,title,body,created_at,read_at&order=created_at.desc&limit=50",
+            method = "GET",
+            accessToken = session.accessToken
+        ).optJSONArray("rows") ?: org.json.JSONArray()
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(CloudNotification(
+                    id = row.optLong("id"),
+                    outletId = if (row.isNull("outlet_id")) null else row.optString("outlet_id"),
+                    title = row.optString("title"),
+                    body = row.optString("body"),
+                    createdAt = row.optString("created_at"),
+                    readAt = if (row.isNull("read_at")) null else row.optString("read_at")
+                ))
+            }
+        }
     }
 
     private fun saveSession(session: SupabaseSession) {
@@ -184,7 +376,8 @@ class SupabaseClient(context: Context) {
         path: String,
         method: String,
         accessToken: String? = null,
-        body: JSONObject? = null
+        body: JSONObject? = null,
+        headers: Map<String, String> = emptyMap()
     ): JSONObject {
         val connection = (URL(config.projectUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -193,6 +386,7 @@ class SupabaseClient(context: Context) {
             setRequestProperty("apikey", config.publishableKey)
             setRequestProperty("Accept", "application/json")
             if (accessToken != null) setRequestProperty("Authorization", "Bearer $accessToken")
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
