@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: noo-android-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
