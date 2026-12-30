@@ -307,16 +307,19 @@ class SupabaseClient(context: Context) {
     }
 
     private fun fetchOutlets(config: SupabaseConfig, session: SupabaseSession): List<CloudOutlet> {
-        val rows = request(
-            config = config,
-            path = "/rest/v1/outlets?select=id,client_id,owner_user_id,store_name,owner_name,address,latitude,longitude,status,province,regency,district,village&order=created_at.desc&limit=1000",
-            method = "GET",
-            accessToken = session.accessToken
-        ).optJSONArray("rows") ?: org.json.JSONArray()
-        return buildList {
+        val result = mutableListOf<CloudOutlet>()
+        var start = 0
+        while (true) {
+            val rows = request(
+                config = config,
+                path = "/rest/v1/outlets?select=id,client_id,owner_user_id,store_name,owner_name,address,latitude,longitude,status,province,regency,district,village&order=created_at.desc",
+                method = "GET",
+                accessToken = session.accessToken,
+                headers = mapOf("Range" to "$start-${start + 999}", "Range-Unit" to "items")
+            ).optJSONArray("rows") ?: org.json.JSONArray()
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                add(CloudOutlet(
+                result += CloudOutlet(
                     id = row.optString("id"),
                     clientId = row.optString("client_id"),
                     ownerUserId = row.optString("owner_user_id"),
@@ -330,9 +333,12 @@ class SupabaseClient(context: Context) {
                     regency = row.optString("regency"),
                     district = row.optString("district"),
                     village = row.optString("village")
-                ))
+                )
             }
+            if (rows.length() < 1000) break
+            start += 1000
         }
+        return result
     }
 
     private fun fetchNotifications(config: SupabaseConfig, session: SupabaseSession): List<CloudNotification> {
