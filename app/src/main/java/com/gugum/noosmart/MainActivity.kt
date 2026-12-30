@@ -421,10 +421,7 @@ private class NooDb(context: android.content.Context) :
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
             for (i in 0 until hashes.length()) {
-                val hash = hashes.getString(i).lowercase(Locale.US)
-                require(hash.matches(Regex("(?:[0-9a-f]{8}|[0-9a-f]{64})"))) {
-                    "Fingerprint blacklist pada backup tidak valid."
-                }
+                val hash = normalizeRestoredNikHash(hashes.getString(i))
                 database.insertWithOnConflict("nik_blacklist", null,
                     ContentValues().apply { put("hash", hash) }, SQLiteDatabase.CONFLICT_IGNORE)
             }
@@ -1128,6 +1125,6 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
         }
         Text("Data wilayah offline: 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan.", color = Color.Gray, fontSize = 11.sp)
         Text("Sumber: Kepmendagri No. 300.2.2-2138 Tahun 2025 • Lisensi MIT.", color = Color.Gray, fontSize = 10.sp)
-        Text("NOO SMART • Versi 0.5.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+        Text("NOO SMART • Versi 0.6.0 • Offline", color = Color.Gray, fontSize = 12.sp)
     }
 }
