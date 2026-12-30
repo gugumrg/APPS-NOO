@@ -1,9 +1,13 @@
 name: Build Android APK
 
 on:
-  # Manual trigger during integration work; push triggers are re-enabled after verification.
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
-
 
 permissions:
   contents: read
@@ -11,7 +15,7 @@ permissions:
 jobs:
   build:
     name: Verify and build Android APK
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout
