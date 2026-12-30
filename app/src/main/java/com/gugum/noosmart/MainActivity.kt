@@ -79,6 +79,7 @@ private class NooDb(context: android.content.Context) :
             latitude REAL, longitude REAL, gpsAccuracy REAL, gpsCaptured INTEGER,
             clientId TEXT NOT NULL DEFAULT '', ownerUserId TEXT NOT NULL DEFAULT '',
             syncPending INTEGER NOT NULL DEFAULT 1)""")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_client_id ON noo(clientId) WHERE clientId <> ''")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
@@ -824,7 +825,9 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
     var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
     var ownerSign by remember(initial) { mutableStateOf(initial?.ownerSign ?: "") }
     var salesSign by remember(initial) { mutableStateOf(initial?.salesSign ?: "") }
-    var status by remember(initial) { mutableStateOf(initial?.status ?: "Draft") }
+    var status by remember(initial) {
+        mutableStateOf(initial?.status?.takeIf { it == "Draft" || it == "Diajukan" } ?: "Draft")
+    }
     var provinceCode by remember(initial) { mutableStateOf(initial?.provinceCode ?: "") }
     var province by remember(initial) { mutableStateOf(initial?.province ?: "") }
     var regencyCode by remember(initial) { mutableStateOf(initial?.regencyCode ?: "") }
@@ -926,12 +929,7 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                 FilterChip(status == "Draft", { status = "Draft" }, label = { Text("Draft") })
                 FilterChip(status == "Diajukan", { status = "Diajukan" }, label = { Text("Diajukan") })
             }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(status == "Disetujui", { status = "Disetujui" }, label = { Text("Disetujui") })
-                FilterChip(status == "Ditolak", { status = "Ditolak" }, label = { Text("Ditolak") })
-            }
+            Text("Status Disetujui/Ditolak hanya dapat diberikan oleh Admin.", color = Color.Gray, fontSize = 11.sp)
         }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
@@ -948,10 +946,12 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                         provinceCode.isBlank() || regencyCode.isBlank() || districtCode.isBlank() || villageCode.isBlank() ->
                             "Pilih provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan."
                         normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
-                        gpsPoint == null -> "Lokasi GPS outlet wajib direkam sebelum menyimpan."
-                        gpsPoint!!.accuracyMeters > 100f -> "Akurasi GPS masih lebih dari 100 meter. Ambil ulang lokasi di area terbuka."
-                        gpsPoint!!.capturedAtMillis > System.currentTimeMillis() ||
-                            System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L ->
+                        status == "Diajukan" && gpsPoint == null ->
+                            "Lokasi GPS outlet wajib direkam sebelum mengajukan NOO."
+                        gpsPoint != null && gpsPoint!!.accuracyMeters > 100f ->
+                            "Akurasi GPS masih lebih dari 100 meter. Ambil ulang lokasi di area terbuka."
+                        gpsPoint != null && (gpsPoint!!.capturedAtMillis > System.currentTimeMillis() ||
+                            System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L) ->
                             "Waktu rekaman GPS tidak valid atau sudah lebih dari 10 menit. Ambil ulang sebelum menyimpan."
                         else -> validateNik(ktp, initial?.id ?: 0L)
                     }
@@ -960,7 +960,9 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis(), status,
                         provinceCode, province, regencyCode, regency, districtCode, villageCode,
-                        gpsPoint!!.latitude, gpsPoint!!.longitude, gpsPoint!!.accuracyMeters, gpsPoint!!.capturedAtMillis))
+                        gpsPoint?.latitude, gpsPoint?.longitude, gpsPoint?.accuracyMeters, gpsPoint?.capturedAtMillis,
+                        initial?.clientId ?: java.util.UUID.randomUUID().toString(),
+                        initial?.ownerUserId ?: "", true))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
                 }
