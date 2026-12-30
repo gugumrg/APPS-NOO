@@ -39,9 +39,19 @@ Do not expose a service-role or secret key in the Android app. The publishable k
 
 **Important:** the new blacklist table starts empty. It must be populated with full SHA-256 fingerprints derived from every NIK in the current ALL CUST master before cross-device blocking against that historical master is complete. Do not upload the spreadsheet or raw NIK values to Supabase. The old compact Android seed contains only 8-character legacy fingerprints and cannot be converted into full SHA-256 values without the original NIK source. When the original workbook is available, generate a file containing only the 64-character hashes and import those hashes into `public.nik_blacklist` through a trusted SQL/admin process.
 
-## Important integration note
+## Android app integration
 
-This migration establishes the cloud schema and access rules. It does not yet connect the Android application to Supabase. Android sync/auth wiring, migration of existing local records, full-length SHA-256 fingerprint generation, and build verification are separate implementation steps. Do not mark the app as cloud-connected until those steps are completed and tested.
+The current feature branch contains:
+- Supabase email/password sign-in and profile-role validation (`sales` / `admin`).
+- Encrypted refresh/access-token storage using Android Keystore AES-GCM.
+- Manual offline-first sync from local SQLite using stable `client_id` UUIDs and PostgREST upsert.
+- Upload of the NIK SHA-256 fingerprint only; raw NIK is not included in the cloud payload.
+- Admin outlet list/map, approval/rejection actions, and notification inbox.
+- Local status refresh from the server snapshot.
+
+The app still requires a successful CI build, a live Supabase integration test with the user's project, and on-device GPS/permission testing before release. The Android settings screen requires the project's HTTPS URL and publishable key. Never use a service-role/secret key in the app.
+
+The Android client sends the fields in SupabaseClient.kt; keep the SQL schema column names aligned with that payload.
 
 ## Sync contract for Android
 
