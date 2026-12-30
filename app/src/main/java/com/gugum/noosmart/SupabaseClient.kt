@@ -420,8 +420,16 @@ class SupabaseClient(context: Context) {
         }
         require(publishableKey.trim().isNotBlank()) { "Publishable key Supabase wajib diisi." }
         val parsed = URL(normalized)
-        require(parsed.host.endsWith(".supabase.co") || parsed.host.contains("supabase")) {
-            "URL bukan alamat project Supabase yang valid."
+        require(
+            parsed.protocol.equals("https", ignoreCase = true) &&
+                parsed.host.endsWith(".supabase.co", ignoreCase = true) &&
+                parsed.port in listOf(-1, 443) &&
+                parsed.userInfo == null &&
+                parsed.query == null &&
+                parsed.ref == null &&
+                parsed.path.isNullOrEmpty().or(parsed.path == "/")
+        ) {
+            "Gunakan URL HTTPS project Supabase resmi (*.supabase.co) tanpa port atau parameter tambahan."
         }
         return SupabaseConfig(normalized, publishableKey.trim())
     }
@@ -436,6 +444,7 @@ class SupabaseClient(context: Context) {
     ): JSONObject {
         val connection = (URL(config.projectUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("apikey", config.publishableKey)
