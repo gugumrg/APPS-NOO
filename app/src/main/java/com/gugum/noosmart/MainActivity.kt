@@ -53,12 +53,14 @@ data class Noo(
     val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis(), val status: String = "Draft",
     val provinceCode: String = "", val province: String = "",
     val regencyCode: String = "", val regency: String = "",
-    val districtCode: String = "", val villageCode: String = ""
+    val districtCode: String = "", val villageCode: String = "",
+    val latitude: Double? = null, val longitude: Double? = null,
+    val gpsAccuracy: Float? = null, val gpsCaptured: Long? = null
 )
 data class RegionItem(val code: String, val name: String)
 
 private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 5) {
+    SQLiteOpenHelper(context, "noo_local.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
@@ -67,7 +69,8 @@ private class NooDb(context: android.content.Context) :
             salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft',
             provinceCode TEXT NOT NULL DEFAULT '', province TEXT NOT NULL DEFAULT '',
             regencyCode TEXT NOT NULL DEFAULT '', regency TEXT NOT NULL DEFAULT '',
-            districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '')""")
+            districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '',
+            latitude REAL, longitude REAL, gpsAccuracy REAL, gpsCaptured INTEGER)""")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
@@ -100,6 +103,12 @@ private class NooDb(context: android.content.Context) :
             db.execSQL("ALTER TABLE noo ADD COLUMN districtCode TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE noo ADD COLUMN villageCode TEXT NOT NULL DEFAULT ''")
             createRegionTables(db)
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN latitude REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN longitude REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN gpsAccuracy REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN gpsCaptured INTEGER")
         }
     }
 
@@ -141,7 +150,11 @@ private class NooDb(context: android.content.Context) :
             regencyCode = it.getString(it.getColumnIndexOrThrow("regencyCode")) ?: "",
             regency = it.getString(it.getColumnIndexOrThrow("regency")) ?: "",
             districtCode = it.getString(it.getColumnIndexOrThrow("districtCode")) ?: "",
-            villageCode = it.getString(it.getColumnIndexOrThrow("villageCode")) ?: ""
+            villageCode = it.getString(it.getColumnIndexOrThrow("villageCode")) ?: "",
+            latitude = if (it.isNull(it.getColumnIndexOrThrow("latitude"))) null else it.getDouble(it.getColumnIndexOrThrow("latitude")),
+            longitude = if (it.isNull(it.getColumnIndexOrThrow("longitude"))) null else it.getDouble(it.getColumnIndexOrThrow("longitude")),
+            gpsAccuracy = if (it.isNull(it.getColumnIndexOrThrow("gpsAccuracy"))) null else it.getFloat(it.getColumnIndexOrThrow("gpsAccuracy")),
+            gpsCaptured = if (it.isNull(it.getColumnIndexOrThrow("gpsCaptured"))) null else it.getLong(it.getColumnIndexOrThrow("gpsCaptured"))
         ) }
         return result
     }
@@ -162,6 +175,10 @@ private class NooDb(context: android.content.Context) :
             put("provinceCode", n.provinceCode); put("province", n.province)
             put("regencyCode", n.regencyCode); put("regency", n.regency)
             put("districtCode", n.districtCode); put("villageCode", n.villageCode)
+            if (n.latitude != null) put("latitude", n.latitude) else putNull("latitude")
+            if (n.longitude != null) put("longitude", n.longitude) else putNull("longitude")
+            if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy) else putNull("gpsAccuracy")
+            if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured) else putNull("gpsCaptured")
         }
         val id = if (n.id == 0L) database.insert("noo", null, values) else {
             database.update("noo", values, "id=?", arrayOf(n.id.toString()))
@@ -347,6 +364,10 @@ private class NooDb(context: android.content.Context) :
                 put("provinceCode", n.provinceCode); put("province", n.province)
                 put("regencyCode", n.regencyCode); put("regency", n.regency)
                 put("districtCode", n.districtCode); put("villageCode", n.villageCode)
+                if (n.latitude != null) put("latitude", n.latitude)
+                if (n.longitude != null) put("longitude", n.longitude)
+                if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy)
+                if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured)
             })
         }
         val hashes = JSONArray()
@@ -386,6 +407,10 @@ private class NooDb(context: android.content.Context) :
                     put("provinceCode", r.optString("provinceCode")); put("province", r.optString("province"))
                     put("regencyCode", r.optString("regencyCode")); put("regency", r.optString("regency"))
                     put("districtCode", r.optString("districtCode")); put("villageCode", r.optString("villageCode"))
+                    if (r.has("latitude")) put("latitude", r.getDouble("latitude"))
+                    if (r.has("longitude")) put("longitude", r.getDouble("longitude"))
+                    if (r.has("gpsAccuracy")) put("gpsAccuracy", r.getDouble("gpsAccuracy"))
+                    if (r.has("gpsCaptured")) put("gpsCaptured", r.getLong("gpsCaptured"))
                 })
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
