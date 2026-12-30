@@ -9,7 +9,6 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -29,9 +28,9 @@ suspend fun captureFreshGpsPoint(
     context: Context,
     timeoutMillis: Long = 25_000L
 ): GpsPoint? {
-    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+    val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
-    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+    val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
     if (!fine && !coarse) return null
 
@@ -51,6 +50,8 @@ suspend fun captureFreshGpsPoint(
                 // A fresh fix with <= 50 m accuracy is sufficient; otherwise keep waiting for a better fix.
                 if (location.accuracy <= 50f && continuation.isActive) {
                     val point = location.toGpsPoint()
+                    handler.removeCallbacks(timeout)
+                    providers.forEach { runCatching { manager.removeUpdates(this) } }
                     continuation.resume(point)
                 }
             }
@@ -60,7 +61,10 @@ suspend fun captureFreshGpsPoint(
             override fun onProviderDisabled(provider: String) = Unit
         }
         val timeout = Runnable {
-            if (continuation.isActive) continuation.resume(best?.toGpsPoint())
+            if (continuation.isActive) {
+                providers.forEach { runCatching { manager.removeUpdates(listener) } }
+                continuation.resume(best?.toGpsPoint())
+            }
         }
         continuation.invokeOnCancellation {
             handler.removeCallbacks(timeout)
