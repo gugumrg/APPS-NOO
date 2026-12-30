@@ -139,10 +139,12 @@ drop policy if exists "profiles read self or admin" on public.profiles;
 create policy "profiles read self or admin" on public.profiles
 for select to authenticated using (id = auth.uid() or public.is_admin());
 
+-- Only admins may change profile fields or roles. Users cannot promote themselves.
 drop policy if exists "profiles update self or admin" on public.profiles;
-create policy "profiles update self or admin" on public.profiles
-for update to authenticated using (id = auth.uid() or public.is_admin())
-with check (id = auth.uid() or public.is_admin());
+drop policy if exists "profiles admin update" on public.profiles;
+create policy "profiles admin update" on public.profiles
+for update to authenticated using (public.is_admin())
+with check (public.is_admin());
 
 drop policy if exists "outlets read owner or admin" on public.outlets;
 create policy "outlets read owner or admin" on public.outlets
