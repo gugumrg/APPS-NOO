@@ -44,6 +44,7 @@ suspend fun captureFreshGpsPoint(
     return suspendCancellableCoroutine { continuation ->
         val handler = Handler(Looper.getMainLooper())
         var best: Location? = null
+        lateinit var timeout: Runnable
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (best == null || location.accuracy < best!!.accuracy) best = location
@@ -60,7 +61,7 @@ suspend fun captureFreshGpsPoint(
             override fun onProviderEnabled(provider: String) = Unit
             override fun onProviderDisabled(provider: String) = Unit
         }
-        val timeout = Runnable {
+        timeout = Runnable {
             if (continuation.isActive) {
                 providers.forEach { runCatching { manager.removeUpdates(listener) } }
                 continuation.resume(best?.toGpsPoint())
