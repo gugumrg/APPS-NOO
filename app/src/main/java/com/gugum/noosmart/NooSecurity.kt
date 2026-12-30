@@ -6,6 +6,7 @@ import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 fun normalizeNik(value: String): String = value.filter { it in '0'..'9' }
@@ -29,6 +30,15 @@ fun legacyNikDigest(value: String): String {
     val bytes = MessageDigest.getInstance("SHA-256")
         .digest(normalizeNik(value).toByteArray(Charsets.US_ASCII))
     return bytes.take(4).joinToString("") { "%02x".format(it) }
+}
+
+/** Keeps current full SHA-256 entries and historical 32-bit entries intact in restored backups. */
+internal fun normalizeRestoredNikHash(value: String): String {
+    val hash = value.lowercase(Locale.US)
+    require(hash.matches(Regex("(?:[0-9a-f]{8}|[0-9a-f]{64})"))) {
+        "Fingerprint blacklist pada backup tidak valid."
+    }
+    return hash
 }
 
 fun loadBundledNikFingerprints(context: Context): List<Long> {
