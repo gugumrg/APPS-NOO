@@ -7,10 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A push and its related pull_request event must share one concurrency group.
-# This prevents duplicate builds for the same branch and replaces stale queued runs.
+# Use the same branch name for push and pull_request events so one branch
+# cannot queue duplicate APK builds.
 concurrency:
-  group: build-apk-${{ github.event.pull_request.head.ref || github.ref }}
+  group: build-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
