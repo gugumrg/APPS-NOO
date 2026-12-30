@@ -91,7 +91,7 @@ class SupabaseClient(context: Context) {
             method = "GET",
             accessToken = auth.getString("access_token")
         )
-        val profile = profileRows.optJSONObject(0)
+        val profile = profileRows.optJSONArray("rows")?.optJSONObject(0)
             ?: throw IllegalStateException("Profil belum tersedia. Pastikan migration Supabase 001 dan trigger profil sudah dijalankan.")
         if (!profile.optBoolean("active", true)) {
             throw IllegalStateException("Akun dinonaktifkan. Hubungi Admin.")
