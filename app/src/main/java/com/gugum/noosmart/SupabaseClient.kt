@@ -170,6 +170,13 @@ class SupabaseClient(context: Context) {
         } else session
     }
 
+    private suspend fun freshSession(): SupabaseSession {
+        val session = loadSession() ?: throw IllegalStateException("Login Supabase diperlukan.")
+        return if (session.expiresAtMillis <= System.currentTimeMillis() + 60_000L) {
+            refreshSession(session)
+        } else session
+    }
+
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val session = loadSession()
         val config = savedConfig()
@@ -186,8 +193,8 @@ class SupabaseClient(context: Context) {
         prefs.edit().remove(KEY_SESSION).apply()
     }
 
-    suspend fun syncPending(db: NooDb): SyncSummary = withContext(Dispatchers.IO) {
-        val session = validSession() ?: throw IllegalStateException("Login Supabase diperlukan sebelum sinkronisasi.")
+    internal suspend fun syncPending(db: NooDb): SyncSummary = withContext(Dispatchers.IO) {
+        val session = freshSession()
         val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
         var uploaded = 0
 
@@ -259,14 +266,14 @@ class SupabaseClient(context: Context) {
     }
 
     suspend fun refreshCloudSnapshot(): SyncSummary = withContext(Dispatchers.IO) {
-        val session = validSession() ?: throw IllegalStateException("Login Supabase diperlukan.")
+        val session = freshSession()
         val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
         SyncSummary(0, fetchOutlets(config, session), fetchNotifications(config, session))
     }
 
     suspend fun setOutletDecision(outletId: String, approved: Boolean, rejectionNote: String = "") =
         withContext(Dispatchers.IO) {
-            val session = validSession() ?: throw IllegalStateException("Login Admin diperlukan.")
+            val session = freshSession()
             require(session.role == "admin") { "Hanya Admin yang dapat memverifikasi NOO." }
             val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
             val encoded = URLEncoder.encode(outletId, Charsets.UTF_8.name())
@@ -283,7 +290,7 @@ class SupabaseClient(context: Context) {
         }
 
     suspend fun markNotificationRead(notificationId: Long) = withContext(Dispatchers.IO) {
-        val session = validSession() ?: throw IllegalStateException("Login diperlukan.")
+        val session = freshSession()
         val config = validateConfig(savedConfig().projectUrl, savedConfig().publishableKey)
         request(
             config = config,
