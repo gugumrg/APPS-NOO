@@ -919,7 +919,7 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
         }
         item { Field("Limit invoice", invoice, keyboardType = KeyboardType.Number) { invoice = it.filter(Char::isDigit) } }
         item { Field("Limit rupiah", rupiah, prefix = "Rp.", keyboardType = KeyboardType.Number) { rupiah = formatRupiah(it) } }
-        item { Section("Lokasi outlet (GPS wajib)") }
+        item { Section("Lokasi outlet (GPS untuk pengajuan)") }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1476,6 +1476,9 @@ private fun AdminOutletMap(outlets: List<CloudOutlet>) {
                 .put("address", outlet.address))
         }
         val data = points.toString()
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
         """
         <!doctype html>
         <html>
