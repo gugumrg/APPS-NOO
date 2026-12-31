@@ -18,3 +18,14 @@ Buka repo di Android Studio (JDK 17, Android SDK 35), lalu jalankan `assembleDeb
 Atau buka tab **Actions** di GitHub dan unduh artifact **NOO-Smart-Mobile-debug** setelah workflow selesai.
 
 APK debug berada di `app/build/outputs/apk/debug/app-debug.apk`.
+
+
+## Fondasi Supabase dan GPS (branch pengembangan)
+
+Branch `feature/supabase-hybrid-foundation` menambahkan:
+- Skema Supabase awal pada `supabase/migrations/001_srs_noo_schema.sql`.
+- Panduan setup dan kontrak sinkronisasi pada `docs/SUPABASE_SETUP.md`.
+- Helper pengambilan satu kali GPS pada `GpsCapture.kt`, dengan koordinat, akurasi, dan timestamp.
+- Deklarasi izin lokasi Android. Izin tetap harus diminta saat runtime sebelum helper dipanggil.
+
+Tidak ada fitur foto toko atau upload gambar. Formulir NOO kini meminta izin lokasi saat runtime, mengambil titik GPS, menampilkan koordinat/akurasi/waktu, dan menolak penyimpanan bila titik belum tersedia, akurasi lebih dari 100 meter, atau hasil capture lebih lama dari 10 menit. Koordinat, akurasi, dan timestamp disimpan di SQLite serta disertakan dalam backup lokal.

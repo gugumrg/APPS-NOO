@@ -1,9 +1,13 @@
 package com.gugum.noosmart
 
+import android.Manifest
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path as ComposePath
@@ -25,9 +30,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +46,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 private val Navy = Color(0xFF12345A)
 private val Blue = Color(0xFF246BCE)
@@ -53,12 +61,17 @@ data class Noo(
     val phone: String = "", val ownerSign: String = "", val salesSign: String = "", val created: Long = System.currentTimeMillis(), val status: String = "Draft",
     val provinceCode: String = "", val province: String = "",
     val regencyCode: String = "", val regency: String = "",
-    val districtCode: String = "", val villageCode: String = ""
+    val districtCode: String = "", val villageCode: String = "",
+    val latitude: Double? = null, val longitude: Double? = null,
+    val gpsAccuracy: Float? = null, val gpsCaptured: Long? = null,
+    val clientId: String = java.util.UUID.randomUUID().toString(),
+    val ownerUserId: String = "",
+    val syncPending: Boolean = true
 )
 data class RegionItem(val code: String, val name: String)
 
-private class NooDb(context: android.content.Context) :
-    SQLiteOpenHelper(context, "noo_local.db", null, 5) {
+internal class NooDb(context: android.content.Context) :
+    SQLiteOpenHelper(context, "noo_local.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE noo (
             id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, division TEXT, store TEXT NOT NULL,
@@ -67,7 +80,11 @@ private class NooDb(context: android.content.Context) :
             salesSign TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'Draft',
             provinceCode TEXT NOT NULL DEFAULT '', province TEXT NOT NULL DEFAULT '',
             regencyCode TEXT NOT NULL DEFAULT '', regency TEXT NOT NULL DEFAULT '',
-            districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '')""")
+            districtCode TEXT NOT NULL DEFAULT '', villageCode TEXT NOT NULL DEFAULT '',
+            latitude REAL, longitude REAL, gpsAccuracy REAL, gpsCaptured INTEGER,
+            clientId TEXT NOT NULL DEFAULT '', ownerUserId TEXT NOT NULL DEFAULT '',
+            syncPending INTEGER NOT NULL DEFAULT 1)""")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_client_id ON noo(clientId) WHERE clientId <> ''")
         db.execSQL("CREATE TABLE nik_blacklist (hash TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE audit_log (
@@ -100,6 +117,27 @@ private class NooDb(context: android.content.Context) :
             db.execSQL("ALTER TABLE noo ADD COLUMN districtCode TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE noo ADD COLUMN villageCode TEXT NOT NULL DEFAULT ''")
             createRegionTables(db)
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN latitude REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN longitude REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN gpsAccuracy REAL")
+            db.execSQL("ALTER TABLE noo ADD COLUMN gpsCaptured INTEGER")
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE noo ADD COLUMN clientId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN ownerUserId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE noo ADD COLUMN syncPending INTEGER NOT NULL DEFAULT 1")
+            val rowsNeedingIds = mutableListOf<Long>()
+            db.rawQuery("SELECT id FROM noo WHERE clientId='' OR clientId IS NULL", null).use { c ->
+                while (c.moveToNext()) rowsNeedingIds += c.getLong(0)
+            }
+            rowsNeedingIds.forEach { rowId ->
+                db.update("noo", ContentValues().apply {
+                    put("clientId", java.util.UUID.randomUUID().toString())
+                }, "id=?", arrayOf(rowId.toString()))
+            }
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_noo_client_id ON noo(clientId) WHERE clientId <> ''")
         }
     }
 
@@ -141,7 +179,14 @@ private class NooDb(context: android.content.Context) :
             regencyCode = it.getString(it.getColumnIndexOrThrow("regencyCode")) ?: "",
             regency = it.getString(it.getColumnIndexOrThrow("regency")) ?: "",
             districtCode = it.getString(it.getColumnIndexOrThrow("districtCode")) ?: "",
-            villageCode = it.getString(it.getColumnIndexOrThrow("villageCode")) ?: ""
+            villageCode = it.getString(it.getColumnIndexOrThrow("villageCode")) ?: "",
+            latitude = if (it.isNull(it.getColumnIndexOrThrow("latitude"))) null else it.getDouble(it.getColumnIndexOrThrow("latitude")),
+            longitude = if (it.isNull(it.getColumnIndexOrThrow("longitude"))) null else it.getDouble(it.getColumnIndexOrThrow("longitude")),
+            gpsAccuracy = if (it.isNull(it.getColumnIndexOrThrow("gpsAccuracy"))) null else it.getFloat(it.getColumnIndexOrThrow("gpsAccuracy")),
+            gpsCaptured = if (it.isNull(it.getColumnIndexOrThrow("gpsCaptured"))) null else it.getLong(it.getColumnIndexOrThrow("gpsCaptured")),
+            clientId = it.getString(it.getColumnIndexOrThrow("clientId")).orEmpty().ifBlank { java.util.UUID.randomUUID().toString() },
+            ownerUserId = it.getString(it.getColumnIndexOrThrow("ownerUserId")).orEmpty(),
+            syncPending = it.getInt(it.getColumnIndexOrThrow("syncPending")) != 0
         ) }
         return result
     }
@@ -162,6 +207,13 @@ private class NooDb(context: android.content.Context) :
             put("provinceCode", n.provinceCode); put("province", n.province)
             put("regencyCode", n.regencyCode); put("regency", n.regency)
             put("districtCode", n.districtCode); put("villageCode", n.villageCode)
+            if (n.latitude != null) put("latitude", n.latitude) else putNull("latitude")
+            if (n.longitude != null) put("longitude", n.longitude) else putNull("longitude")
+            if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy) else putNull("gpsAccuracy")
+            if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured) else putNull("gpsCaptured")
+            put("clientId", n.clientId.ifBlank { java.util.UUID.randomUUID().toString() })
+            put("ownerUserId", n.ownerUserId)
+            put("syncPending", 1)
         }
         val id = if (n.id == 0L) database.insert("noo", null, values) else {
             database.update("noo", values, "id=?", arrayOf(n.id.toString()))
@@ -176,6 +228,36 @@ private class NooDb(context: android.content.Context) :
         return id
     }
 
+    fun pendingForSync(): List<Noo> = all().filter { it.syncPending }
+
+    fun markSynced(clientId: String, ownerUserId: String) {
+        writableDatabase.update("noo", ContentValues().apply {
+            put("ownerUserId", ownerUserId)
+            put("syncPending", 0)
+        }, "clientId=?", arrayOf(clientId))
+    }
+
+    fun applyCloudStatuses(outlets: List<CloudOutlet>) {
+        val database = writableDatabase
+        outlets.forEach { outlet ->
+            val previous = database.rawQuery(
+                "SELECT id,status FROM noo WHERE clientId=?",
+                arrayOf(outlet.clientId)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getString(1) else null
+            } ?: return@forEach
+
+            if (previous.second != outlet.status) {
+                database.update("noo", ContentValues().apply {
+                    put("status", outlet.status)
+                    put("ownerUserId", outlet.ownerUserId)
+                    put("syncPending", 0)
+                }, "id=?", arrayOf(previous.first.toString()))
+                addAudit(previous.first, "Status cloud diperbarui", "Status: ${previous.second} → ${outlet.status}")
+            }
+        }
+    }
+
     fun delete(id: Long) {
         addAudit(id, "NOO dihapus", "Data formulir dihapus dari perangkat")
         writableDatabase.delete("noo", "id=?", arrayOf(id.toString()))
@@ -187,8 +269,12 @@ private class NooDb(context: android.content.Context) :
         if (excludingId > 0L && all().any { it.id == excludingId && normalizeNik(it.ktp) == normalized }) {
             return null
         }
-        val hash = nikDigest(normalized)
-        readableDatabase.rawQuery("SELECT 1 FROM nik_blacklist WHERE hash=? LIMIT 1", arrayOf(hash)).use {
+        val fullHash = nikDigest(normalized)
+        val legacyHash = legacyNikDigest(normalized)
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM nik_blacklist WHERE hash=? OR hash=? LIMIT 1",
+            arrayOf(fullHash, legacyHash)
+        ).use {
             if (it.moveToFirst()) return "NIK sudah tercatat dalam master blacklist ALL CUST."
         }
         if (all().any { it.id != excludingId && normalizeNik(it.ktp) == normalized }) {
@@ -347,6 +433,13 @@ private class NooDb(context: android.content.Context) :
                 put("provinceCode", n.provinceCode); put("province", n.province)
                 put("regencyCode", n.regencyCode); put("regency", n.regency)
                 put("districtCode", n.districtCode); put("villageCode", n.villageCode)
+                if (n.latitude != null) put("latitude", n.latitude)
+                if (n.longitude != null) put("longitude", n.longitude)
+                if (n.gpsAccuracy != null) put("gpsAccuracy", n.gpsAccuracy)
+                if (n.gpsCaptured != null) put("gpsCaptured", n.gpsCaptured)
+                put("clientId", n.clientId)
+                put("ownerUserId", n.ownerUserId)
+                put("syncPending", n.syncPending)
             })
         }
         val hashes = JSONArray()
@@ -386,12 +479,20 @@ private class NooDb(context: android.content.Context) :
                     put("provinceCode", r.optString("provinceCode")); put("province", r.optString("province"))
                     put("regencyCode", r.optString("regencyCode")); put("regency", r.optString("regency"))
                     put("districtCode", r.optString("districtCode")); put("villageCode", r.optString("villageCode"))
+                    if (r.has("latitude")) put("latitude", r.getDouble("latitude"))
+                    if (r.has("longitude")) put("longitude", r.getDouble("longitude"))
+                    if (r.has("gpsAccuracy")) put("gpsAccuracy", r.getDouble("gpsAccuracy"))
+                    if (r.has("gpsCaptured")) put("gpsCaptured", r.getLong("gpsCaptured"))
+                    put("clientId", r.optString("clientId").ifBlank { java.util.UUID.randomUUID().toString() })
+                    put("ownerUserId", r.optString("ownerUserId"))
+                    put("syncPending", 1)
                 })
             }
             val hashes = data.optJSONArray("nikHashes") ?: JSONArray()
             for (i in 0 until hashes.length()) {
+                val hash = normalizeRestoredNikHash(hashes.getString(i))
                 database.insertWithOnConflict("nik_blacklist", null,
-                    ContentValues().apply { put("hash", hashes.getString(i).take(8)) }, SQLiteDatabase.CONFLICT_IGNORE)
+                    ContentValues().apply { put("hash", hash) }, SQLiteDatabase.CONFLICT_IGNORE)
             }
             val logs = data.optJSONArray("history") ?: JSONArray()
             for (i in 0 until logs.length()) {
@@ -473,6 +574,7 @@ private enum class Screen { Home, Form, Records, Settings }
 @Composable
 private fun NooApp(db: NooDb) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val supabase = remember(context) { SupabaseClient(context) }
     var exportRows by remember { mutableStateOf<List<Noo>>(emptyList()) }
     var masterCount by remember { mutableIntStateOf(db.blacklistCount()) }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -544,7 +646,7 @@ private fun NooApp(db: NooDb) {
                         { db.history(it) },
                         { exportRows = it; excelLauncher.launch("NOO-Rekap.xlsx") },
                         { exportRows = it; pdfLauncher.launch("NOO-Formulir.pdf") })
-                    Screen.Settings -> Settings(masterCount,
+                    Screen.Settings -> Settings(masterCount, db, supabase,
                         { masterLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
                         { backupLauncher.launch("NOO-SMART-Backup.zip") },
                         { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) })
@@ -720,7 +822,23 @@ private fun RegionPicker(
 
 @Composable
 private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (String, Long) -> String?, onCancel: () -> Unit, onSave: (Noo) -> Unit) {
-    
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var gpsPoint by remember(initial) { mutableStateOf(
+        if (initial?.latitude != null && initial.longitude != null && initial.gpsAccuracy != null && initial.gpsCaptured != null)
+            GpsPoint(initial.latitude, initial.longitude, initial.gpsAccuracy, initial.gpsCaptured) else null
+    ) }
+    var gpsBusy by remember { mutableStateOf(false) }
+    val gpsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            scope.launch {
+                gpsBusy = true
+                val point = captureFreshGpsPoint(context)
+                gpsPoint = point
+                gpsBusy = false
+            }
+        }
+    }
     var division by remember(initial) { mutableStateOf(initial?.division ?: "") }
     var store by remember(initial) { mutableStateOf(initial?.store ?: "") }
     var address by remember(initial) { mutableStateOf(initial?.address ?: "") }
@@ -734,7 +852,9 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
     var phone by remember(initial) { mutableStateOf(initial?.phone ?: "") }
     var ownerSign by remember(initial) { mutableStateOf(initial?.ownerSign ?: "") }
     var salesSign by remember(initial) { mutableStateOf(initial?.salesSign ?: "") }
-    var status by remember(initial) { mutableStateOf(initial?.status ?: "Draft") }
+    var status by remember(initial) {
+        mutableStateOf(initial?.status?.takeIf { it == "Draft" || it == "Diajukan" } ?: "Draft")
+    }
     var provinceCode by remember(initial) { mutableStateOf(initial?.provinceCode ?: "") }
     var province by remember(initial) { mutableStateOf(initial?.province ?: "") }
     var regencyCode by remember(initial) { mutableStateOf(initial?.regencyCode ?: "") }
@@ -799,18 +919,44 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
         }
         item { Field("Limit invoice", invoice, keyboardType = KeyboardType.Number) { invoice = it.filter(Char::isDigit) } }
         item { Field("Limit rupiah", rupiah, prefix = "Rp.", keyboardType = KeyboardType.Number) { rupiah = formatRupiah(it) } }
+        item { Section("Lokasi outlet (GPS untuk pengajuan)") }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (gpsPoint == null) {
+                        Text("Lokasi belum direkam. Ambil titik GPS sebelum menyimpan pengajuan.", color = Color(0xFFB42318), fontSize = 12.sp)
+                    } else {
+                        Text("Koordinat: %.6f, %.6f".format(Locale.US, gpsPoint!!.latitude, gpsPoint!!.longitude),
+                            color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Akurasi: %.0f meter • %s".format(Locale.US, gpsPoint!!.accuracyMeters,
+                            SimpleDateFormat("dd MMM yyyy HH:mm:ss", Locale("id")).format(Date(gpsPoint!!.capturedAtMillis))),
+                            color = Color.Gray, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            gpsPermissionLauncher.launch(arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ))
+                        },
+                        enabled = !gpsBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (gpsBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.MyLocation, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (gpsBusy) "Mengambil lokasi…" else if (gpsPoint == null) "Ambil titik GPS" else "Ambil ulang titik GPS")
+                    }
+                }
+            }
+        }
         item { Section("Status pengajuan") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(status == "Draft", { status = "Draft" }, label = { Text("Draft") })
                 FilterChip(status == "Diajukan", { status = "Diajukan" }, label = { Text("Diajukan") })
             }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(status == "Disetujui", { status = "Disetujui" }, label = { Text("Disetujui") })
-                FilterChip(status == "Ditolak", { status = "Ditolak" }, label = { Text("Ditolak") })
-            }
+            Text("Status Disetujui/Ditolak hanya dapat diberikan oleh Admin.", color = Color.Gray, fontSize = 11.sp)
         }
         item { Section("Tanda tangan pemilik toko") }
         item { SignaturePad(ownerSign) { ownerSign = it } }
@@ -827,13 +973,23 @@ private fun NooForm(initial: Noo?, masterCount: Int, db: NooDb, validateNik: (St
                         provinceCode.isBlank() || regencyCode.isBlank() || districtCode.isBlank() || villageCode.isBlank() ->
                             "Pilih provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan."
                         normalizeNik(ktp).length != 16 -> "NIK wajib terdiri dari tepat 16 digit."
+                        status == "Diajukan" && gpsPoint == null ->
+                            "Lokasi GPS outlet wajib direkam sebelum mengajukan NOO."
+                        gpsPoint != null && gpsPoint!!.accuracyMeters > 100f ->
+                            "Akurasi GPS masih lebih dari 100 meter. Ambil ulang lokasi di area terbuka."
+                        gpsPoint != null && (gpsPoint!!.capturedAtMillis > System.currentTimeMillis() ||
+                            System.currentTimeMillis() - gpsPoint!!.capturedAtMillis > 10 * 60 * 1000L) ->
+                            "Waktu rekaman GPS tidak valid atau sudah lebih dari 10 menit. Ambil ulang sebelum menyimpan."
                         else -> validateNik(ktp, initial?.id ?: 0L)
                     }
                     if (validation != null) errorText = validation
                     else onSave(Noo(initial?.id ?: 0, division, store, address, village,
                         district, payment, invoice, rupiah, owner, ktp, phone, ownerSign, salesSign,
                         initial?.created ?: System.currentTimeMillis(), status,
-                        provinceCode, province, regencyCode, regency, districtCode, villageCode))
+                        provinceCode, province, regencyCode, regency, districtCode, villageCode,
+                        gpsPoint?.latitude, gpsPoint?.longitude, gpsPoint?.accuracyMeters, gpsPoint?.capturedAtMillis,
+                        initial?.clientId ?: java.util.UUID.randomUUID().toString(),
+                        initial?.ownerUserId ?: "", true))
                 }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Save, null); Spacer(Modifier.width(5.dp)); Text("Simpan")
                 }
@@ -962,11 +1118,15 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
                                 TextButton(onClick = { historyItem = item }) {
                                     Icon(Icons.Default.History, null); Text("Riwayat")
                                 }
-                                TextButton(onClick = { edit(item) }) {
-                                    Icon(Icons.Default.Edit, null); Text("Edit")
+                                if (item.syncPending || item.status == "Draft" || item.status == "Ditolak") {
+                                    TextButton(onClick = { edit(item) }) {
+                                        Icon(Icons.Default.Edit, null); Text("Edit")
+                                    }
                                 }
-                                TextButton(onClick = { deleteItem = item }) {
-                                    Icon(Icons.Default.Delete, null, tint = Color.Red); Text("Hapus", color = Color.Red)
+                                if (item.syncPending) {
+                                    TextButton(onClick = { deleteItem = item }) {
+                                        Icon(Icons.Default.Delete, null, tint = Color.Red); Text("Hapus", color = Color.Red)
+                                    }
                                 }
                             }
                         }
@@ -1003,9 +1163,266 @@ private fun Records(data: List<Noo>, search: String, onSearch: (String) -> Unit,
 }
 
 @Composable
-private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: () -> Unit, restoreBackup: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Settings(
+    masterCount: Int,
+    db: NooDb,
+    supabase: SupabaseClient,
+    importMaster: () -> Unit,
+    createBackup: () -> Unit,
+    restoreBackup: () -> Unit
+) {
+    val config = supabase.savedConfig()
+    var projectUrl by remember(supabase) { mutableStateOf(config.projectUrl) }
+    var publishableKey by remember(supabase) { mutableStateOf(config.publishableKey) }
+    var email by remember(supabase) { mutableStateOf("") }
+    var password by remember(supabase) { mutableStateOf("") }
+    var session by remember(supabase) { mutableStateOf(supabase.loadSession()) }
+    var loginBusy by remember { mutableStateOf(false) }
+    var authMessage by remember { mutableStateOf("") }
+    var syncMessage by remember { mutableStateOf("") }
+    var syncBusy by remember { mutableStateOf(false) }
+    var cloudOutlets by remember { mutableStateOf<List<CloudOutlet>>(emptyList()) }
+    var cloudNotifications by remember { mutableStateOf<List<CloudNotification>>(emptyList()) }
+    var cloudAuditLogs by remember { mutableStateOf<List<CloudAuditLog>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun refreshCloud() {
+        val snapshot = supabase.refreshCloudSnapshot()
+        db.applyCloudStatuses(snapshot.outlets)
+        cloudOutlets = snapshot.outlets
+        cloudNotifications = snapshot.notifications
+        cloudAuditLogs = snapshot.auditLogs
+    }
+
+    LaunchedEffect(supabase) {
+        session = runCatching { supabase.validSession() }.getOrNull()
+    }
+
+    LaunchedEffect(session?.userId) {
+        if (session != null) {
+            runCatching { refreshCloud() }
+                .onFailure { syncMessage = "Belum dapat memuat data cloud: ${it.message}" }
+        } else {
+            cloudOutlets = emptyList()
+            cloudNotifications = emptyList()
+            cloudAuditLogs = emptyList()
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text("Pengaturan", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Akun dan koneksi Supabase", fontWeight = FontWeight.Bold)
+                Text(
+                    "SQLite tetap bekerja offline. Masukkan URL project dan publishable key Supabase untuk mengaktifkan login.",
+                    color = Color.Gray, fontSize = 12.sp
+                )
+                Field("Project URL", projectUrl) { projectUrl = it }
+                Field("Publishable key", publishableKey) { publishableKey = it }
+                if (session == null) {
+                    Field("Email", email, keyboardType = KeyboardType.Email) { email = it }
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                loginBusy = true
+                                authMessage = ""
+                                try {
+                                    session = supabase.signIn(projectUrl, publishableKey, email, password)
+                                    password = ""
+                                    authMessage = "Login berhasil. Role: ${session?.role}."
+                                } catch (error: Exception) {
+                                    authMessage = error.message ?: "Login Supabase gagal."
+                                } finally {
+                                    loginBusy = false
+                                }
+                            }
+                        },
+                        enabled = !loginBusy && projectUrl.isNotBlank() && publishableKey.isNotBlank() &&
+                            email.isNotBlank() && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (loginBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Login, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (loginBusy) "Menghubungkan…" else "Login Supabase")
+                    }
+                } else {
+                    Text("Terhubung: ${session?.email}", fontWeight = FontWeight.SemiBold)
+                    Text("Hak akses: ${session?.role?.uppercase(Locale.US)}", color = Blue, fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                loginBusy = true
+                                runCatching { supabase.signOut() }
+                                session = null
+                                authMessage = "Anda sudah logout."
+                                loginBusy = false
+                            }
+                        },
+                        enabled = !loginBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Logout, null); Spacer(Modifier.width(6.dp)); Text("Logout")
+                    }
+                }
+                if (session != null) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                syncBusy = true
+                                syncMessage = ""
+                                try {
+                                    val result = supabase.syncPending(db)
+                                    cloudOutlets = result.outlets
+                                    cloudNotifications = result.notifications
+                                    cloudAuditLogs = result.auditLogs
+                                    syncMessage = "Sinkronisasi selesai: ${result.uploaded} data lokal dikirim. Data cloud: ${result.outlets.size} outlet."
+                                } catch (error: Exception) {
+                                    syncMessage = error.message ?: "Sinkronisasi gagal."
+                                } finally {
+                                    syncBusy = false
+                                }
+                            }
+                        },
+                        enabled = !syncBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (syncBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Sync, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (syncBusy) "Menyinkronkan…" else "Sinkronkan data lokal")
+                    }
+                }
+                if (authMessage.isNotBlank()) Text(authMessage, color = if (session != null) Blue else Color(0xFFB42318), fontSize = 12.sp)
+                if (syncMessage.isNotBlank()) Text(syncMessage, color = if (syncMessage.contains("gagal") || syncMessage.contains("Belum")) Color(0xFFB42318) else Blue, fontSize = 12.sp)
+                Text(
+                    "Sesi login disimpan terenkripsi dengan Android Keystore. Hanya fingerprint SHA-256 NIK yang dikirim; NIK mentah tetap di HP. SQLite tetap dapat dipakai offline.",
+                    color = Color.Gray, fontSize = 11.sp
+                )
+            }
+        }
+        if (session != null) {
+            if (session?.role == "admin") {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Peta semua outlet", fontWeight = FontWeight.Bold)
+                        Text("Peta memerlukan internet. Titik hanya ditampilkan untuk outlet yang memiliki koordinat GPS.", color = Color.Gray, fontSize = 11.sp)
+                        AdminOutletMap(cloudOutlets)
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (session?.role == "admin") "Verifikasi NOO" else "Status outlet tersinkron", fontWeight = FontWeight.Bold)
+                    if (cloudOutlets.isEmpty()) {
+                        Text("Belum ada data outlet dari server.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudOutlets.forEach { outlet ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(outlet.storeName, fontWeight = FontWeight.SemiBold, color = Ink)
+                                Text("${outlet.ownerName} • ${outlet.regency} • ${outlet.status}", color = Color.Gray, fontSize = 11.sp)
+                                Text(outlet.address, color = Color.Gray, fontSize = 11.sp)
+                                if (session?.role == "admin" && outlet.status == "Diajukan") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    syncBusy = true
+                                                    runCatching {
+                                                        supabase.setOutletDecision(outlet.id, true)
+                                                        refreshCloud()
+                                                    }.onFailure { syncMessage = it.message ?: "Gagal menyetujui NOO." }
+                                                    syncBusy = false
+                                                }
+                                            },
+                                            enabled = !syncBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Setujui") }
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    syncBusy = true
+                                                    runCatching {
+                                                        supabase.setOutletDecision(outlet.id, false, "Data ditolak oleh Admin")
+                                                        refreshCloud()
+                                                    }.onFailure { syncMessage = it.message ?: "Gagal menolak NOO." }
+                                                    syncBusy = false
+                                                }
+                                            },
+                                            enabled = !syncBusy,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Tolak") }
+                                    }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Riwayat audit cloud", fontWeight = FontWeight.Bold)
+                    if (cloudAuditLogs.isEmpty()) {
+                        Text("Belum ada aktivitas tersimpan di server.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudAuditLogs.take(100).forEach { log ->
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(log.action, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(log.detail, color = Color.Gray, fontSize = 11.sp)
+                                Text(log.createdAt, color = Color.Gray, fontSize = 10.sp)
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notifikasi", fontWeight = FontWeight.Bold)
+                    if (cloudNotifications.isEmpty()) {
+                        Text("Belum ada notifikasi.", color = Color.Gray, fontSize = 12.sp)
+                    } else {
+                        cloudNotifications.forEach { notice ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(notice.title, fontWeight = if (notice.readAt == null) FontWeight.Bold else FontWeight.Normal)
+                                    Text(notice.body, fontSize = 12.sp, color = Color.Gray)
+                                    Text(notice.createdAt, fontSize = 10.sp, color = Color.Gray)
+                                }
+                                if (notice.readAt == null) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                supabase.markNotificationRead(notice.id)
+                                                refreshCloud()
+                                            }.onFailure { syncMessage = it.message ?: "Gagal memperbarui notifikasi." }
+                                        }
+                                    }) { Text("Tandai dibaca") }
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
@@ -1034,12 +1451,86 @@ private fun Settings(masterCount: Int, importMaster: () -> Unit, createBackup: (
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Mode penyimpanan", fontWeight = FontWeight.Bold)
-                Text("Database SQLite lokal di penyimpanan internal aplikasi.")
-                Text("Tidak memakai akun, server, Firebase, atau sinkronisasi cloud.", color = Color.Gray, fontSize = 12.sp)
+                Text("SQLite lokal tetap menjadi penyimpanan utama dan tetap dapat dipakai tanpa internet.")
+                Text("Login, sinkronisasi antrean lokal, verifikasi Admin, peta outlet, dan notifikasi database menggunakan Supabase. Data formulir tetap tersimpan lokal saat offline.", color = Color.Gray, fontSize = 12.sp)
             }
         }
         Text("Data wilayah offline: 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan.", color = Color.Gray, fontSize = 11.sp)
         Text("Sumber: Kepmendagri No. 300.2.2-2138 Tahun 2025 • Lisensi MIT.", color = Color.Gray, fontSize = 10.sp)
-        Text("NOO SMART • Versi 0.5.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+        Text("NOO SMART • Versi 0.6.0 • Offline", color = Color.Gray, fontSize = 12.sp)
+    }
+}
+
+
+@Composable
+private fun AdminOutletMap(outlets: List<CloudOutlet>) {
+    val html = remember(outlets) {
+        val points = JSONArray()
+        outlets.filter { it.latitude != null && it.longitude != null }.forEach { outlet ->
+            points.put(JSONObject()
+                .put("lat", outlet.latitude)
+                .put("lng", outlet.longitude)
+                .put("store", outlet.storeName)
+                .put("owner", outlet.ownerName)
+                .put("status", outlet.status)
+                .put("address", outlet.address))
+        }
+        val data = points.toString()
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+        """
+        <!doctype html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+          <style>html,body,#map{height:100%;margin:0;padding:0} .leaflet-popup-content{font:14px Arial,sans-serif}</style>
+        </head>
+        <body>
+          <div id="map"></div>
+          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+          <script>
+            const points = $data;
+            const map = L.map('map').setView([-2.2,117.3],5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+              maxZoom:19, attribution:'&copy; OpenStreetMap contributors'
+            }).addTo(map);
+            const bounds=[];
+            points.forEach(p=>{
+              const marker=L.marker([p.lat,p.lng]).addTo(map);
+              const box=document.createElement('div');
+              const name=document.createElement('strong'); name.textContent=p.store; box.appendChild(name);
+              const owner=document.createElement('div'); owner.textContent=p.owner; box.appendChild(owner);
+              const status=document.createElement('div'); status.textContent=p.status; box.appendChild(status);
+              const address=document.createElement('div'); address.textContent=p.address; box.appendChild(address);
+              marker.bindPopup(box); bounds.push([p.lat,p.lng]);
+            });
+            if(bounds.length) map.fitBounds(bounds,{padding:[20,20],maxZoom:13});
+          </script>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+    if (outlets.none { it.latitude != null && it.longitude != null }) {
+        Text("Belum ada titik koordinat untuk ditampilkan.", color = Color.Gray, fontSize = 12.sp)
+    } else {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().height(320.dp),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    webViewClient = WebViewClient()
+                    loadDataWithBaseURL("https://unpkg.com/", html, "text/html", "UTF-8", null)
+                }
+            },
+            update = { view ->
+                view.loadDataWithBaseURL("https://unpkg.com/", html, "text/html", "UTF-8", null)
+            }
+        )
     }
 }
