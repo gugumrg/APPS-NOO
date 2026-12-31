@@ -1424,7 +1424,7 @@ private fun Settings(
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp).verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Master blacklist NIK", fontWeight = FontWeight.Bold)
                 Text("$masterCount NIK unik berada di master blacklist.")
                 Text("Master ALL CUST sudah tertanam dan dimuat otomatis di HP ini. Impor manual hanya diperlukan bila ada file pembaruan; data baru akan digabung tanpa menghapus blacklist lama.",
